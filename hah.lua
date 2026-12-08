@@ -221,7 +221,7 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; ScreenGui.IgnoreGuiInset
 pcall(function() ScreenGui.Parent = game:GetService("CoreGui") end)
 if not ScreenGui.Parent then ScreenGui.Parent = Player:WaitForChild("PlayerGui") end
 
--- === ICON (single TextButton, drag + click) ===
+-- === ICON ===
 local Icon = Instance.new("TextButton")
 Icon.Size = UDim2.new(0, 50, 0, 50)
 Icon.Position = UDim2.new(0, 20, 0, 120)
@@ -237,31 +237,34 @@ Icon.Parent = ScreenGui
 local IC = Instance.new("UICorner"); IC.CornerRadius = UDim.new(0, 14); IC.Parent = Icon
 local IS = Instance.new("UIStroke"); IS.Color = Color3.fromRGB(180, 130, 255); IS.Thickness = 1.5; IS.Transparency = 0.2; IS.Parent = Icon
 
--- Icon drag (manual, on TextButton itself)
 local iconDragging = false
-local iconDragOffset = Vector2.new(0, 0)
-local iconMoved = 0
+local iconStartMouse = nil
+local iconStartPos = nil
+local iconTotalMoved = 0
 
 Icon.MouseButton1Down:Connect(function()
     iconDragging = true
-    iconMoved = 0
-    local mp = UserInputService:GetMouseLocation()
-    iconDragOffset = mp - Vector2.new(Icon.AbsolutePosition.X, Icon.AbsolutePosition.Y)
+    iconStartMouse = UserInputService:GetMouseLocation()
+    iconStartPos = Icon.Position
+    iconTotalMoved = 0
 end)
 
 local iconMoveConn = UserInputService.InputChanged:Connect(function(input)
     if iconDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local mp = UserInputService:GetMouseLocation()
-        local newPos = mp - iconDragOffset
-        Icon.Position = UDim2.new(0, newPos.X, 0, newPos.Y)
-        iconMoved = iconMoved + 1
+        local cur = UserInputService:GetMouseLocation()
+        local delta = cur - iconStartMouse
+        iconTotalMoved = delta.Magnitude
+        Icon.Position = UDim2.new(
+            iconStartPos.X.Scale, iconStartPos.X.Offset + delta.X,
+            iconStartPos.Y.Scale, iconStartPos.Y.Offset + delta.Y
+        )
     end
 end)
 table.insert(connections, iconMoveConn)
 
 local iconUpConn = UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        if iconDragging and iconMoved < 3 then
+        if iconDragging and iconTotalMoved < 5 then
             Menu.Visible = not Menu.Visible
         end
         iconDragging = false
@@ -299,7 +302,6 @@ CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255); CloseBtn.TextSize = 18
 CloseBtn.Font = Enum.Font.GothamBold; CloseBtn.BorderSizePixel = 0; CloseBtn.Parent = Header
 local CBC = Instance.new("UICorner"); CBC.CornerRadius = UDim.new(0, 8); CBC.Parent = CloseBtn
 
--- === TABS ===
 local TabBar = Instance.new("Frame")
 TabBar.Size = UDim2.new(1, -20, 0, 36); TabBar.Position = UDim2.new(0, 10, 0, 52)
 TabBar.BackgroundColor3 = Color3.fromRGB(22, 19, 30); TabBar.BorderSizePixel = 0
@@ -342,7 +344,6 @@ local function makeTab(name)
     btn.MouseButton1Click:Connect(function() switchTab(name) end)
 end
 
--- Content area (fixed height to not overlap unload)
 local Content = Instance.new("Frame")
 Content.Size = UDim2.new(1, -20, 1, -150)
 Content.Position = UDim2.new(0, 10, 0, 96)
@@ -468,7 +469,6 @@ makeToggle("Team Check", function() return CFG.TeamCheck end, function(v) CFG.Te
 makeLabel("SETTINGS", espScroll)
 makeSlider("Max Distance", 100, 5000, function() return CFG.MaxDistance end, function(v) CFG.MaxDistance = v end, espScroll)
 
--- === RGB PAGE ===
 local rgbScroll = makePage("RGB")
 local previewBoxFrame, previewSkelFrame, previewArrowFrame, previewNameFrame
 
@@ -556,7 +556,6 @@ makeColorPicker("Skeleton Color", function() return CFG.SkeletonColor end, funct
 makeColorPicker("Arrow Color", function() return CFG.ArrowColor end, function(c) CFG.ArrowColor = c end, rgbScroll, function(c) if previewArrowFrame then previewArrowFrame.TextColor3 = c end end)
 makeColorPicker("Name Color", function() return CFG.NameColor end, function(c) CFG.NameColor = c end, rgbScroll, function(c) if previewNameFrame then previewNameFrame.TextColor3 = c end end)
 
--- === PREVIEW PAGE ===
 local previewScroll = makePage("Preview")
 local previewHolder = Instance.new("Frame")
 previewHolder.Size = UDim2.new(1, -20, 0, 250); previewHolder.Position = UDim2.new(0, 10, 0, 10)
@@ -668,7 +667,6 @@ makeTab("RGB")
 makeTab("Preview")
 switchTab("ESP")
 
--- === UNLOAD ===
 local UnloadBtn = Instance.new("TextButton")
 UnloadBtn.Size = UDim2.new(1, -20, 0, 34); UnloadBtn.Position = UDim2.new(0, 10, 1, -44)
 UnloadBtn.BackgroundColor3 = Color3.fromRGB(120, 30, 50)
@@ -693,7 +691,6 @@ UnloadBtn.MouseButton1Click:Connect(function()
     print("[orlony] unloaded.")
 end)
 
--- === MENU DRAG (header) ===
 local menuDragging, menuDragStart, menuStartPos = false, nil, nil
 Header.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
