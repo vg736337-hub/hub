@@ -1,5 +1,5 @@
--- Roblox Universal ESP — HP, Name, Box, Skeleton, Off-Screen Arrows
--- Arrows point toward players outside viewport, distance-filtered
+-- Roblox Universal ESP — HP, Name, Box, Skeleton, Arrows, Unload
+-- Fixed: ESP hides when player leaves MaxDistance
 -- Synapse, Krnl, Fluxus, Delta, Arceus compatible
 
 local Players = game:GetService("Players")
@@ -10,7 +10,6 @@ local TweenService = game:GetService("TweenService")
 local Camera = Workspace.CurrentCamera
 local LocalPlayer = Players.LocalPlayer
 
--- === CONFIG ===
 local CFG = {
     Enabled = true,
     ShowBox = true,
@@ -29,6 +28,7 @@ local CFG = {
 local Drawings = {}
 local DrawingNew = Drawing.new
 local Player = Players.LocalPlayer
+local connections = {}
 
 local function newDrawing(class)
     local d = DrawingNew(class)
@@ -38,15 +38,27 @@ local function newDrawing(class)
     return d
 end
 
-local function clearAll()
-    for _, data in pairs(Drawings) do
-        for _, obj in pairs(data) do
-            if type(obj) == "table" then
-                for _, line in pairs(obj) do if line.Remove then line:Remove() end end
-            elseif obj.Remove then obj:Remove() end
+local function hideData(data)
+    for _, obj in pairs(data) do
+        if type(obj) == "table" then
+            for _, line in pairs(obj) do
+                if line and line.Visible ~= nil then line.Visible = false end
+            end
+        elseif obj and obj.Visible ~= nil then
+            obj.Visible = false
         end
     end
-    Drawings = {}
+end
+
+local function removeESP(plr)
+    local data = Drawings[plr]
+    if not data then return end
+    for _, obj in pairs(data) do
+        if type(obj) == "table" then
+            for _, line in pairs(obj) do if line.Remove then line:Remove() end end
+        elseif obj.Remove then obj:Remove() end
+    end
+    Drawings[plr] = nil
 end
 
 local function healthColor(hp, maxHp)
@@ -95,21 +107,7 @@ local function buildESP(plr)
     Drawings[plr] = data
 end
 
-local function removeESP(plr)
-    local data = Drawings[plr]
-    if not data then return end
-    for _, obj in pairs(data) do
-        if type(obj) == "table" then
-            for _, line in pairs(obj) do if line.Remove then line:Remove() end end
-        elseif obj.Remove then obj:Remove() end
-    end
-    Drawings[plr] = nil
-end
-
--- === ARROW MATH ===
-local function screenSize()
-    return Camera.ViewportSize
-end
+local function screenSize() return Camera.ViewportSize end
 
 local function isOnScreen(pos)
     local sp, onScreen = Camera:WorldToViewportPoint(pos)
@@ -123,37 +121,23 @@ end
 local function getArrowData(worldPos)
     local vs = screenSize()
     local center = Vector2.new(vs.X / 2, vs.Y / 2)
-    local camPos = Camera.CFrame.Position
-    local dir = (worldPos - camPos)
-
-    -- project direction into camera space
     local camSpace = Camera.CFrame:PointToObjectSpace(worldPos)
     local screenDir = Vector2.new(camSpace.X, -camSpace.Y)
-
     if screenDir.Magnitude < 0.001 then
         screenDir = Vector2.new(0, 1)
     else
         screenDir = screenDir.Unit
     end
-
-    -- angle from center
     local angle = math.atan2(screenDir.Y, screenDir.X)
     local radius = math.min(vs.X, vs.Y) * 0.38
     local arrowPos = center + Vector2.new(math.cos(angle), math.sin(angle)) * radius
-
     return arrowPos, angle
 end
 
--- === RENDER LOOP ===
-RunService.RenderStepped:Connect(function()
+-- === RENDER ===
+table.insert(connections, RunService.RenderStepped:Connect(function()
     if not CFG.Enabled then
-        for _, data in pairs(Drawings) do
-            for _, obj in pairs(data) do
-                if type(obj) == "table" then
-                    for _, line in pairs(obj) do line.Visible = false end
-                elseif obj.Visible ~= nil then obj.Visible = false end
-            end
-        end
+        for _, data in pairs(Drawings) do hideData(data) end
         return
     end
 
@@ -176,7 +160,6 @@ RunService.RenderStepped:Connect(function()
                     local onScreen = isOnScreen(head and head.Position or pos)
 
                     if onScreen then
-                        -- hide arrow, show box/name/hp/skeleton
                         if data.Arrow then data.Arrow.Visible = false; data.ArrowDist.Visible = false end
 
                         local top = pos + Vector3.new(0, 3, 0)
@@ -235,7 +218,6 @@ RunService.RenderStepped:Connect(function()
                             end
                         end
                     else
-                        -- off-screen: hide box/name/hp/skeleton, show arrow
                         if data.Box then data.Box.Visible = false end
                         if data.Name then data.Name.Visible = false end
                         if data.HealthBar then data.HealthBar.Visible = false; data.HealthFill.Visible = false end
@@ -244,7 +226,6 @@ RunService.RenderStepped:Connect(function()
                         if CFG.ShowArrows and data.Arrow then
                             local arrowPos, angle = getArrowData(pos)
                             local size = 10
-                            -- triangle pointing outward
                             local dirV = Vector2.new(math.cos(angle), math.sin(angle))
                             local perp = Vector2.new(-dirV.Y, dirV.X)
                             local tip = arrowPos + dirV * size
@@ -253,7 +234,6 @@ RunService.RenderStepped:Connect(function()
 
                             data.Arrow.Visible = true
                             data.Arrow.Color = CFG.ArrowColor
-                            data.Arrow.Thickness = 1
                             data.Arrow.PointA = tip
                             data.Arrow.PointB = back1
                             data.Arrow.PointC = back2
@@ -264,15 +244,21 @@ RunService.RenderStepped:Connect(function()
                             data.ArrowDist.Color = CFG.ArrowColor
                         end
                     end
+                else
+                    -- FIX: out of MaxDistance — hide everything
+                    hideData(data)
                 end
             else
-                if Drawings[plr] then removeESP(plr) end
+                if Drawings[plr] then
+                    hideData(Drawings[plr])
+                    removeESP(plr)
+                end
             end
         end
     end
-end)
+end))
 
-Players.PlayerRemoving:Connect(removeESP)
+table.insert(connections, Players.PlayerRemoving:Connect(removeESP))
 
 -- === GUI ===
 local ScreenGui = Instance.new("ScreenGui")
@@ -281,7 +267,6 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; ScreenGui.IgnoreGuiInset
 pcall(function() ScreenGui.Parent = game:GetService("CoreGui") end)
 if not ScreenGui.Parent then ScreenGui.Parent = Player:WaitForChild("PlayerGui") end
 
--- Toggle icon
 local Icon = Instance.new("TextButton")
 Icon.Size = UDim2.new(0, 46, 0, 46); Icon.Position = UDim2.new(0, 20, 0, 120)
 Icon.BackgroundColor3 = Color3.fromRGB(20, 20, 25); Icon.BorderSizePixel = 0
@@ -291,9 +276,8 @@ Icon.AutoButtonColor = false; Icon.Parent = ScreenGui
 local IC = Instance.new("UICorner"); IC.CornerRadius = UDim.new(0, 12); IC.Parent = Icon
 local IS = Instance.new("UIStroke"); IS.Color = Color3.fromRGB(0, 255, 120); IS.Thickness = 1; IS.Transparency = 0.4; IS.Parent = Icon
 
--- Menu
 local Menu = Instance.new("Frame")
-Menu.Size = UDim2.new(0, 260, 0, 420)
+Menu.Size = UDim2.new(0, 260, 0, 440)
 Menu.Position = UDim2.new(0, 20, 0, 180)
 Menu.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
 Menu.BorderSizePixel = 0; Menu.Visible = false; Menu.Active = true
@@ -339,7 +323,6 @@ local function makeLabel(text)
     lbl.Text = text; lbl.TextColor3 = Color3.fromRGB(180, 180, 190)
     lbl.TextSize = 12; lbl.Font = Enum.Font.Gotham
     lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Parent = Scroll
-    return lbl
 end
 
 local function makeToggle(text, getter, setter)
@@ -415,12 +398,14 @@ local function makeSlider(text, min, max, getter, setter)
             drag = true; upd(inp.Position.X)
         end
     end)
-    UserInputService.InputChanged:Connect(function(inp)
+    local conn = UserInputService.InputChanged:Connect(function(inp)
         if drag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then upd(inp.Position.X) end
     end)
-    UserInputService.InputEnded:Connect(function(inp)
+    table.insert(connections, conn)
+    local conn2 = UserInputService.InputEnded:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then drag = false end
     end)
+    table.insert(connections, conn2)
 end
 
 local function makeColorPicker(text, getter, setter)
@@ -501,12 +486,14 @@ local function makeColorPicker(text, getter, setter)
                 drag = true; upd(inp.Position.X)
             end
         end)
-        UserInputService.InputChanged:Connect(function(inp)
+        local c1 = UserInputService.InputChanged:Connect(function(inp)
             if drag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then upd(inp.Position.X) end
         end)
-        UserInputService.InputEnded:Connect(function(inp)
+        table.insert(connections, c1)
+        local c2 = UserInputService.InputEnded:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then drag = false end
         end)
+        table.insert(connections, c2)
     end
 
     slider(40, "R", r, function(v) r = v; apply() end)
@@ -533,6 +520,39 @@ makeColorPicker("Name Color", function() return CFG.NameColor end, function(c) C
 makeLabel("SETTINGS")
 makeSlider("Max Distance", 100, 5000, function() return CFG.MaxDistance end, function(v) CFG.MaxDistance = v end)
 
+-- === UNLOAD BUTTON ===
+local UnloadBtn = Instance.new("TextButton")
+UnloadBtn.Size = UDim2.new(1, 0, 0, 36)
+UnloadBtn.BackgroundColor3 = Color3.fromRGB(120, 30, 30)
+UnloadBtn.Text = "Unload Script"
+UnloadBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+UnloadBtn.TextSize = 13
+UnloadBtn.Font = Enum.Font.GothamBold
+UnloadBtn.BorderSizePixel = 0
+UnloadBtn.AutoButtonColor = false
+UnloadBtn.Parent = Scroll
+local UBC = Instance.new("UICorner"); UBC.CornerRadius = UDim.new(0, 6); UBC.Parent = UnloadBtn
+
+UnloadBtn.MouseButton1Click:Connect(function()
+    -- disconnect all
+    for _, conn in ipairs(connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    connections = {}
+    -- remove all drawings
+    for _, data in pairs(Drawings) do
+        for _, obj in pairs(data) do
+            if type(obj) == "table" then
+                for _, line in pairs(obj) do pcall(function() line:Remove() end) end
+            elseif obj.Remove then pcall(function() obj:Remove() end) end
+        end
+    end
+    Drawings = {}
+    -- remove GUI
+    pcall(function() ScreenGui:Destroy() end)
+    print("[spectral] unloaded.")
+end)
+
 local function makeDraggable(frame, handle)
     local dragging, dragStart, startPos = false, nil, nil
     handle.InputBegan:Connect(function(input)
@@ -540,15 +560,17 @@ local function makeDraggable(frame, handle)
             dragging = true; dragStart = input.Position; startPos = frame.Position
         end
     end)
-    UserInputService.InputChanged:Connect(function(input)
+    local c1 = UserInputService.InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
             frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
     end)
-    UserInputService.InputEnded:Connect(function(input)
+    table.insert(connections, c1)
+    local c2 = UserInputService.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
     end)
+    table.insert(connections, c2)
 end
 
 makeDraggable(Menu, Header)
@@ -556,4 +578,4 @@ makeDraggable(Menu, Header)
 Icon.MouseButton1Click:Connect(function() Menu.Visible = not Menu.Visible end)
 CloseBtn.MouseButton1Click:Connect(function() Menu.Visible = false end)
 
-print("[spectral] ESP + arrows loaded. Click icon.")
+print("[spectral] ESP loaded. Unload button in menu.")
