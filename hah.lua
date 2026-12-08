@@ -1,7 +1,10 @@
--- orlony ESP v8.0
--- v7.1 + curve smoothing, silent aim (raycast hook), config save/load,
--- color-by-health, skeleton wall-check, tracers, FOV tuning, friends,
--- aim-to-friendly, auto-reload on respawn.
+-- orlony ESP v8.2
+-- v8.1 minus color wheels (back to RGB sliders), main body in pcall,
+-- boot checkpoints. If something breaks — warn fires, rest keeps running.
+
+warn("[orlony] boot start")
+
+local bootOk, bootErr = pcall(function()
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -22,8 +25,9 @@ while not Player do Player = Players.LocalPlayer; task.wait(0.1) end
 local Camera = Workspace.CurrentCamera
 while not Camera do task.wait(); Camera = Workspace.CurrentCamera end
 
+warn("[orlony] boot: player+camera ok")
+
 local CFG = {
-    -- ESP
     Enabled = true, ShowBox = true, ShowName = true, ShowHealth = true,
     ShowSkeleton = true, ShowArrows = true, ShowTracers = false,
     MaxDistance = 1500, SkeletonDistance = 400,
@@ -36,14 +40,11 @@ local CFG = {
     ColorByHealth = false,
     SkeletonWallCheck = true,
     FriendColor = Color3.fromRGB(0, 255, 0),
-    -- Aim
     AimEnabled = false, AimDistance = 400, AimFOV = 15, AimSmooth = 0.25,
     AimHead = true, AimVisible = true, AimTeamCheck = true, AimToFriendly = false,
     AimCurveSmooth = true,
     SilentAim = false,
-    -- FOV circle
     FOVColor = Color3.fromRGB(255, 200, 0), FOVThickness = 1, FOVFilled = false,
-    -- Meta
     UnloadKey = Enum.KeyCode.End,
     Friends = {},
 }
@@ -73,7 +74,7 @@ table.insert(connections, Workspace:GetPropertyChangedSignal("CurrentCamera"):Co
     Camera = Workspace.CurrentCamera
 end))
 
--- ===== Silent aim state (declared before anything that might use it) =====
+-- ===== Silent aim state =====
 
 local silentAimTargetPos = nil
 local insideInternalRay = false
@@ -155,8 +156,6 @@ local function removeESP(plr)
     end
 end
 
--- ===== Character snapshot =====
-
 local function refreshSnapshot(plr)
     local snap = Snapshots[plr]; if not snap then return end
     local char = snap.char
@@ -206,16 +205,8 @@ local function setupPlayer(plr)
 end
 
 for _, plr in ipairs(Players:GetPlayers()) do setupPlayer(plr) end
-table.insert(connections, Players.PlayerAdded:Connect(function(plr)
-    setupPlayer(plr)
-    if rebuildFriendsList then rebuildFriendsList() end
-end))
-table.insert(connections, Players.PlayerRemoving:Connect(function(plr)
-    pcall(removeESP, plr)
-    if rebuildFriendsList then rebuildFriendsList() end
-end))
-
--- ===== Projection helpers =====
+table.insert(connections, Players.PlayerAdded:Connect(function(plr) setupPlayer(plr) end))
+table.insert(connections, Players.PlayerRemoving:Connect(function(plr) pcall(removeESP, plr) end))
 
 local function screenSize()
     local vs = Camera and Camera.ViewportSize or Vector2.new(1920, 1080)
@@ -251,8 +242,6 @@ local function drawArrow(data, pos, dist, color)
     data.ArrowDist.Color = color
 end
 
--- ===== Ray compatibility =====
-
 local rayFilterType = nil
 if Enum.RaycastFilterType.Exclude then
     rayFilterType = Enum.RaycastFilterType.Exclude
@@ -270,12 +259,11 @@ end
 
 local function safeRaycast(origin, direction, params)
     insideInternalRay = true
-    local r = Workspace:Raycast(origin, direction, params)
+    local ok, r = pcall(function() return Workspace:Raycast(origin, direction, params) end)
     insideInternalRay = false
-    return r
+    if ok then return r end
+    return nil
 end
-
--- ===== Render one player =====
 
 local function renderPlayer(plr)
     local data = Drawings[plr]; local snap = Snapshots[plr]
@@ -422,8 +410,6 @@ local function renderPlayer(plr)
     end
 end
 
--- ===== Aimbot + Silent aim =====
-
 local aimCircle = DrawingNew("Circle")
 aimCircle.Visible = false
 aimCircle.Thickness = 1
@@ -568,45 +554,57 @@ local function tickAim()
     end
 end
 
--- ===== Silent aim hook install =====
-
 local function installSilentHook()
-    if orlonyOrigNamecall then return end
+    if orlonyOrigNamecall then return true end
     if not hookmetamethod or not getnamecallmethod then
-        warn("[orlony] silent aim: hookmetamethod unavailable, feature disabled")
-        return
+        warn("[orlony] silent aim: hookmetamethod unavailable")
+        return false
     end
-    local ok, old = pcall(hookmetamethod, game, "__namecall", function(self, ...)
-        if getnamecallmethod() == "Raycast" and not insideInternalRay and CFG.SilentAim and silentAimTargetPos then
-            local origin, direction, params = ...
-            if origin and direction and typeof(origin) == "Vector3" and typeof(direction) == "Vector3" and direction.Magnitude > 0.1 then
-                local newDir = silentAimTargetPos - origin
-                if newDir.Magnitude > 0.1 then
-                    if direction.Unit:Dot(newDir.Unit) > 0.5 then
-                        return old(self, origin, newDir, params)
+    local ok, result = pcall(function()
+        return hookmetamethod(game, "__namecall", function(self, ...)
+            if orlonyOrigNamecall then
+                if getnamecallmethod() == "Raycast" and not insideInternalRay and CFG.SilentAim and silentAimTargetPos then
+                    local origin, direction, params = ...
+                    if origin and direction and typeof(origin) == "Vector3" and typeof(direction) == "Vector3" and direction.Magnitude > 0.1 then
+                        local newDir = silentAimTargetPos - origin
+                        if newDir.Magnitude > 0.1 and direction.Unit:Dot(newDir.Unit) > 0.5 then
+                            return orlonyOrigNamecall(self, origin, newDir, params)
+                        end
                     end
                 end
+                return orlonyOrigNamecall(self, ...)
             end
-        end
-        return old(self, ...)
+        end)
     end)
-    if ok then
-        orlonyOrigNamecall = old
+    if ok and type(result) == "function" then
+        orlonyOrigNamecall = result
+        print("[orlony] silent aim hook installed")
+        return true
     else
-        warn("[orlony] silent aim hook failed")
+        warn("[orlony] silent aim: hook failed: " .. tostring(result))
+        return false
     end
 end
-installSilentHook()
 
--- ===== Overlay =====
+local function uninstallSilentHook()
+    if not orlonyOrigNamecall then return end
+    if hookmetamethod then
+        pcall(function() hookmetamethod(game, "__namecall", orlonyOrigNamecall) end)
+    end
+    orlonyOrigNamecall = nil
+end
 
-local overlaySig = ""
+warn("[orlony] boot: core ready")
 
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "orlonyESP_v8"; ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; ScreenGui.IgnoreGuiInset = true
-pcall(function() ScreenGui.Parent = game:GetService("CoreGui") end)
-if not ScreenGui.Parent then ScreenGui.Parent = Player:WaitForChild("PlayerGui") end
+
+local parented = false
+pcall(function() ScreenGui.Parent = game:GetService("CoreGui"); parented = true end)
+if not parented then
+    pcall(function() ScreenGui.Parent = Player:WaitForChild("PlayerGui") end)
+end
 
 local OverlayFrame = Instance.new("Frame")
 OverlayFrame.Size = UDim2.new(0, 190, 0, 40)
@@ -632,7 +630,7 @@ OverlayText.TextYAlignment = Enum.TextYAlignment.Top
 OverlayText.RichText = true
 OverlayText.Parent = OverlayFrame
 
-local aimSubNames = { aim_head=true, aim_visible=true, aim_team=true, aim_to_friendly=true, aim_curve=true }
+local aimSubNames = { aim_head=true, aim_visible=true, aim_team=true, aim_to_friendly=true, aim_curve=true, aim_fov_filled=true }
 
 local function refreshOverlay()
     local lines = {}
@@ -653,15 +651,12 @@ local function refreshOverlay()
         table.insert(parts, ln[1] .. "  <font color='#b08aff'>" .. ln[2] .. "</font>")
     end
     local text = table.concat(parts, "\n")
-    if text == overlaySig then return end
-    overlaySig = text
+    if text == (OverlayText.Text or "") then return end
     if #lines == 0 then OverlayFrame.Visible = false; return end
     OverlayFrame.Visible = true
     OverlayText.Text = text
     OverlayFrame.Size = UDim2.new(0, 190, 0, #lines * 17 + 12)
 end
-
--- ===== Toast =====
 
 local Toast = Instance.new("TextLabel")
 Toast.Size = UDim2.new(0, 260, 0, 32)
@@ -682,14 +677,10 @@ local function showToast(msg)
     local myToken = toastToken
     Toast.Text = msg
     Toast.Visible = true
-    Toast.TextTransparency = 0
-    Toast.BackgroundTransparency = 0.1
     task.delay(2, function()
         if toastToken == myToken then Toast.Visible = false end
     end)
 end
-
--- ===== Bind helpers =====
 
 local function bindText(key)
     if not key then return "—" end
@@ -705,8 +696,6 @@ local function refreshUI()
     refreshBindButtons()
     refreshOverlay()
 end
-
--- ===== Main render loop =====
 
 local errLogged = {}
 local wasEnabled = true
@@ -728,12 +717,10 @@ table.insert(connections, RunService.RenderStepped:Connect(function()
         local ok, err = pcall(renderPlayer, plr)
         if not ok and not errLogged[plr] then
             errLogged[plr] = true
-            warn("[orlony] render error for " .. tostring(plr) .. ": " .. tostring(err))
+            warn("[orlony] render error: " .. tostring(err))
         end
     end
 end))
-
--- ===== GUI base =====
 
 local Icon = Instance.new("TextButton")
 Icon.Size = UDim2.new(0, 50, 0, 50)
@@ -797,7 +784,7 @@ local HC = Instance.new("UICorner"); HC.CornerRadius = UDim.new(0, 14); HC.Paren
 
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -60, 1, 0); Title.Position = UDim2.new(0, 16, 0, 0)
-Title.BackgroundTransparency = 1; Title.Text = "orlony v8"
+Title.BackgroundTransparency = 1; Title.Text = "orlony v8.2"
 Title.TextColor3 = Color3.fromRGB(180, 130, 255); Title.TextSize = 20
 Title.Font = Enum.Font.GothamBold; Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = Header
@@ -1029,172 +1016,106 @@ local function makeSlider(text, min, max, getter, setter, parent, format)
     end)
 end
 
-local function makeColorWheel(text, getter, setter, parent)
+-- ===== RGB picker (3 sliders, stable, no color wheel) =====
+
+local function makeRGBPicker(text, getter, setter, parent)
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, 0, 0, 260)
+    frame.Size = UDim2.new(1, 0, 0, 130)
     frame.BackgroundColor3 = Color3.fromRGB(26, 22, 36)
     frame.BorderSizePixel = 0; frame.Parent = parent
-    local fc = Instance.new("UICorner"); fc.CornerRadius = UDim.new(0, 7); fc.Parent = frame
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 7); c.Parent = frame
 
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -60, 0, 24); lbl.Position = UDim2.new(0, 12, 0, 2)
+    lbl.Size = UDim2.new(1, -60, 0, 30); lbl.Position = UDim2.new(0, 12, 0, 2)
     lbl.BackgroundTransparency = 1; lbl.Text = text
     lbl.TextColor3 = Color3.fromRGB(230, 230, 240); lbl.TextSize = 13
     lbl.Font = Enum.Font.Gotham; lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Parent = frame
 
     local preview = Instance.new("Frame")
-    preview.Size = UDim2.new(0, 24, 0, 24); preview.Position = UDim2.new(1, -36, 0, 2)
+    preview.Size = UDim2.new(0, 28, 0, 28); preview.Position = UDim2.new(1, -40, 0, 2)
     preview.BackgroundColor3 = getter(); preview.BorderSizePixel = 0; preview.Parent = frame
-    local pc = Instance.new("UICorner"); pc.CornerRadius = UDim.new(0, 4); pc.Parent = preview
+    local pc = Instance.new("UICorner"); pc.CornerRadius = UDim.new(0, 5); pc.Parent = preview
 
-    local wheelSize = 140
-    local wheel = Instance.new("Frame")
-    wheel.Size = UDim2.new(0, wheelSize, 0, wheelSize)
-    wheel.Position = UDim2.new(0.5, -wheelSize / 2, 0, 30)
-    wheel.BackgroundColor3 = Color3.fromRGB(18, 15, 25)
-    wheel.BorderSizePixel = 0; wheel.ClipsDescendants = false; wheel.Parent = frame
-    local wc = Instance.new("UICorner"); wc.CornerRadius = UDim.new(1, 0); wc.Parent = wheel
-
-    local N = 120
-    local segSize = 12
-    local ringRadius = wheelSize / 2 - segSize / 2 - 2
-    local cx, cy = wheelSize / 2, wheelSize / 2
-    for i = 0, N - 1 do
-        local a = (i / N) * math.pi * 2
-        local seg = Instance.new("Frame")
-        seg.Size = UDim2.new(0, segSize, 0, segSize)
-        seg.Position = UDim2.new(0, cx + math.cos(a) * ringRadius - segSize / 2, 0, cy + math.sin(a) * ringRadius - segSize / 2)
-        seg.BackgroundColor3 = Color3.fromHSV(i / N, 1, 1)
-        seg.BorderSizePixel = 0
-        seg.Rotation = math.deg(a)
-        seg.Parent = wheel
-        local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(1, 0); sc.Parent = seg
-    end
-
-    local cursorSize = 14
-    local cursor = Instance.new("Frame")
-    cursor.Size = UDim2.new(0, cursorSize, 0, cursorSize)
-    cursor.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    cursor.BorderSizePixel = 0; cursor.ZIndex = 5; cursor.Parent = wheel
-    local cc2 = Instance.new("UICorner"); cc2.CornerRadius = UDim.new(1, 0); cc2.Parent = cursor
-    local cstroke = Instance.new("UIStroke"); cstroke.Color = Color3.fromRGB(0, 0, 0); cstroke.Thickness = 2; cstroke.Parent = cursor
-
-    local initColor = getter()
-    local ih, is_, iv = initColor:ToHSV()
-    local state = { h = ih, s = is_, v = iv }
-
-    local function positionCursor()
-        local a = state.h * math.pi * 2
-        cursor.Position = UDim2.new(0, cx + math.cos(a) * ringRadius - cursorSize / 2, 0, cy + math.sin(a) * ringRadius - cursorSize / 2)
-    end
+    local init = getter()
+    local r, g, b = init.R, init.G, init.B
 
     local function apply()
-        local col = Color3.fromHSV(state.h, state.s, state.v)
+        local col = Color3.new(r, g, b)
         setter(col)
         preview.BackgroundColor3 = col
-        cursor.BackgroundColor3 = col
-        positionCursor()
     end
 
-    positionCursor()
-    cursor.BackgroundColor3 = initColor
+    local rowRefreshers = {}
 
-    local wheelDragging = false
-    local function setHueFromMouse(mx, my)
-        local rel = wheel.AbsolutePosition
-        local dx = mx - (rel.X + wheelSize / 2)
-        local dy = my - (rel.Y + wheelSize / 2)
-        if dx == 0 and dy == 0 then return end
-        local ang = math.atan2(dy, dx)
-        if ang < 0 then ang = ang + math.pi * 2 end
-        state.h = ang / (math.pi * 2)
-        apply()
-    end
-    table.insert(connections, wheel.InputBegan:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-            wheelDragging = true; setHueFromMouse(inp.Position.X, inp.Position.Y)
-        end
-    end))
-    table.insert(connections, UserInputService.InputChanged:Connect(function(inp)
-        if wheelDragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-            setHueFromMouse(inp.Position.X, inp.Position.Y)
-        end
-    end))
-    table.insert(connections, UserInputService.InputEnded:Connect(function(inp)
-        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-            wheelDragging = false
-        end
-    end))
-
-    local miniRefreshers = {}
-
-    local function makeMiniSlider(yPos, labelText, getVal, setVal)
-        local row = Instance.new("Frame")
-        row.Size = UDim2.new(1, -24, 0, 24); row.Position = UDim2.new(0, 12, 0, yPos)
-        row.BackgroundTransparency = 1; row.Parent = frame
-        local l = Instance.new("TextLabel")
-        l.Size = UDim2.new(0, 14, 1, 0); l.BackgroundTransparency = 1
-        l.Text = labelText; l.TextColor3 = Color3.fromRGB(180, 170, 200)
-        l.TextSize = 11; l.Font = Enum.Font.GothamBold; l.Parent = row
+    local function row(y, name, getVal, setVal)
+        local rowF = Instance.new("Frame")
+        rowF.Size = UDim2.new(1, -24, 0, 26); rowF.Position = UDim2.new(0, 12, 0, y)
+        rowF.BackgroundTransparency = 1; rowF.Parent = frame
+        local lb = Instance.new("TextLabel")
+        lb.Size = UDim2.new(0, 16, 1, 0); lb.BackgroundTransparency = 1
+        lb.Text = name; lb.TextColor3 = Color3.fromRGB(180, 170, 200)
+        lb.TextSize = 11; lb.Font = Enum.Font.GothamBold; lb.Parent = rowF
         local bar = Instance.new("Frame")
         bar.Size = UDim2.new(1, -60, 0, 6); bar.Position = UDim2.new(0, 20, 0.5, -3)
-        bar.BackgroundColor3 = Color3.fromRGB(50, 45, 60); bar.BorderSizePixel = 0; bar.Parent = row
+        bar.BackgroundColor3 = Color3.fromRGB(50, 45, 60); bar.BorderSizePixel = 0; bar.Parent = rowF
         local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(1, 0); bc.Parent = bar
         local fill = Instance.new("Frame")
         fill.Size = UDim2.new(getVal(), 0, 1, 0); fill.BackgroundColor3 = Color3.fromRGB(180, 130, 255)
         fill.BorderSizePixel = 0; fill.Parent = bar
-        local fc2 = Instance.new("UICorner"); fc2.CornerRadius = UDim.new(1, 0); fc2.Parent = fill
+        local fc = Instance.new("UICorner"); fc.CornerRadius = UDim.new(1, 0); fc.Parent = fill
         local vLbl = Instance.new("TextLabel")
-        vLbl.Size = UDim2.new(0, 32, 1, 0); vLbl.Position = UDim2.new(1, -34, 0, 0)
-        vLbl.BackgroundTransparency = 1; vLbl.Text = tostring(math.floor(getVal() * 100)) .. "%"
+        vLbl.Size = UDim2.new(0, 30, 1, 0); vLbl.Position = UDim2.new(1, -32, 0, 0)
+        vLbl.BackgroundTransparency = 1; vLbl.Text = tostring(math.floor(getVal() * 255))
         vLbl.TextColor3 = Color3.fromRGB(180, 170, 200); vLbl.TextSize = 11
-        vLbl.Font = Enum.Font.GothamBold; vLbl.Parent = row
-        local d = false
+        vLbl.Font = Enum.Font.GothamBold; vLbl.Parent = rowF
+        local drag = false
         local function upd(mx)
             local rel = math.clamp((mx - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
             fill.Size = UDim2.new(rel, 0, 1, 0)
-            vLbl.Text = tostring(math.floor(rel * 100)) .. "%"
-            setVal(rel); apply()
+            vLbl.Text = tostring(math.floor(rel * 255))
+            setVal(rel)
+            apply()
         end
         table.insert(connections, bar.InputBegan:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-                d = true; upd(inp.Position.X)
+                drag = true; upd(inp.Position.X)
             end
         end))
         table.insert(connections, UserInputService.InputChanged:Connect(function(inp)
-            if d and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+            if drag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
                 upd(inp.Position.X)
             end
         end))
         table.insert(connections, UserInputService.InputEnded:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then d = false end
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then drag = false end
         end))
-        table.insert(miniRefreshers, function()
+        table.insert(rowRefreshers, function()
             local val = getVal()
             fill.Size = UDim2.new(val, 0, 1, 0)
-            vLbl.Text = tostring(math.floor(val * 100)) .. "%"
+            vLbl.Text = tostring(math.floor(val * 255))
         end)
     end
-    makeMiniSlider(30 + wheelSize + 6, "S", function() return state.s end, function(x) state.s = x end)
-    makeMiniSlider(30 + wheelSize + 6 + 26, "V", function() return state.v end, function(x) state.v = x end)
+
+    row(40, "R", function() return r end, function(v) r = v end)
+    row(66, "G", function() return g end, function(v) g = v end)
+    row(92, "B", function() return b end, function(v) b = v end)
 
     addRefresher(function()
-        local c = getter()
-        state.h, state.s, state.v = c:ToHSV()
-        preview.BackgroundColor3 = c
-        cursor.BackgroundColor3 = c
-        positionCursor()
-        for _, fn in ipairs(miniRefreshers) do fn() end
+        local c2 = getter()
+        r, g, b = c2.R, c2.G, c2.B
+        preview.BackgroundColor3 = c2
+        for _, fn in ipairs(rowRefreshers) do fn() end
     end)
 end
 
--- ===== FRIENDS list container =====
+warn("[orlony] boot: gui base ready")
 
+local rebuildFriendsList
 local FriendsListContent = nil
 local FriendsListScroll = nil
 
-function rebuildFriendsList()
+rebuildFriendsList = function()
     if not FriendsListContent then return end
     for _, c in ipairs(FriendsListContent:GetChildren()) do
         if c:IsA("GuiObject") then c:Destroy() end
@@ -1237,8 +1158,7 @@ function rebuildFriendsList()
         lbl.Parent = FriendsListContent
     end
     if FriendsListScroll then
-        local lay = FriendsListContent:FindFirstChildOfClass("UIListLayout")
-        local totalH = shown * 30 + math.max(0, shown - 1) * 4 + 6
+        local totalH = shown * 34 + 6
         if shown == 0 then totalH = 36 end
         FriendsListScroll.CanvasSize = UDim2.new(0, 0, 0, totalH)
     end
@@ -1281,8 +1201,8 @@ local function doSave()
     local ok, err = pcall(function()
         writefile(CFG_FILE, HttpService:JSONEncode(out))
     end)
-    if ok then showToast("Saved to " .. CFG_FILE)
-    else showToast("Save failed") warn("[orlony] save: " .. tostring(err)) end
+    if ok then showToast("Saved")
+    else showToast("Save failed"); warn("[orlony] save: " .. tostring(err)) end
 end
 
 local function doLoad()
@@ -1330,7 +1250,7 @@ local function doReset()
     showToast("Config reset")
 end
 
--- ===== Build pages =====
+warn("[orlony] boot: helpers ready, building pages")
 
 local espPage = makePage("ESP")
 makeLabel("ESP", espPage)
@@ -1352,7 +1272,19 @@ finalizePage(espPage)
 local aimPage = makePage("AIM")
 makeLabel("AIMBOT", aimPage)
 makeToggle("aim_enabled", "Aimbot Enabled", function() return CFG.AimEnabled end, function(v) CFG.AimEnabled = v end, aimPage)
-makeToggle("aim_silent", "Silent Aim", function() return CFG.SilentAim end, function(v) CFG.SilentAim = v end, aimPage)
+makeToggle("aim_silent", "Silent Aim",
+    function() return CFG.SilentAim end,
+    function(v)
+        if v then
+            if not installSilentHook() then
+                showToast("Silent aim unavailable")
+                return
+            end
+        end
+        CFG.SilentAim = v
+    end,
+    aimPage
+)
 makeToggle("aim_head", "Aim at Head", function() return CFG.AimHead end, function(v) CFG.AimHead = v end, aimPage)
 makeToggle("aim_visible", "Visible Only", function() return CFG.AimVisible end, function(v) CFG.AimVisible = v end, aimPage)
 makeToggle("aim_team", "Aim Team Check", function() return CFG.AimTeamCheck end, function(v) CFG.AimTeamCheck = v end, aimPage)
@@ -1367,16 +1299,20 @@ makeSlider("FOV Thickness", 1, 6, function() return CFG.FOVThickness end, functi
 makeToggle("aim_fov_filled", "FOV Filled", function() return CFG.FOVFilled end, function(v) CFG.FOVFilled = v end, aimPage)
 finalizePage(aimPage)
 
+warn("[orlony] boot: ESP+AIM built")
+
 local rgbPage = makePage("RGB")
 makeLabel("COLORS", rgbPage)
-makeColorWheel("Box Color", function() return CFG.BoxColor end, function(c) CFG.BoxColor = c end, rgbPage)
-makeColorWheel("Skeleton Color", function() return CFG.SkeletonColor end, function(c) CFG.SkeletonColor = c end, rgbPage)
-makeColorWheel("Arrow Color", function() return CFG.ArrowColor end, function(c) CFG.ArrowColor = c end, rgbPage)
-makeColorWheel("Tracer Color", function() return CFG.TracerColor end, function(c) CFG.TracerColor = c end, rgbPage)
-makeColorWheel("Name Color", function() return CFG.NameColor end, function(c) CFG.NameColor = c end, rgbPage)
-makeColorWheel("Friend Color", function() return CFG.FriendColor end, function(c) CFG.FriendColor = c end, rgbPage)
-makeColorWheel("FOV Color", function() return CFG.FOVColor end, function(c) CFG.FOVColor = c end, rgbPage)
+makeRGBPicker("Box Color", function() return CFG.BoxColor end, function(c) CFG.BoxColor = c end, rgbPage)
+makeRGBPicker("Skeleton Color", function() return CFG.SkeletonColor end, function(c) CFG.SkeletonColor = c end, rgbPage)
+makeRGBPicker("Arrow Color", function() return CFG.ArrowColor end, function(c) CFG.ArrowColor = c end, rgbPage)
+makeRGBPicker("Tracer Color", function() return CFG.TracerColor end, function(c) CFG.TracerColor = c end, rgbPage)
+makeRGBPicker("Name Color", function() return CFG.NameColor end, function(c) CFG.NameColor = c end, rgbPage)
+makeRGBPicker("Friend Color", function() return CFG.FriendColor end, function(c) CFG.FriendColor = c end, rgbPage)
+makeRGBPicker("FOV Color", function() return CFG.FOVColor end, function(c) CFG.FOVColor = c end, rgbPage)
 finalizePage(rgbPage)
+
+warn("[orlony] boot: RGB built")
 
 local friendsPage = makePage("FRIENDS")
 makeLabel("TOGGLE FRIENDS", friendsPage)
@@ -1452,7 +1388,7 @@ makeLabel("INFO", configPage)
 local infoLbl = Instance.new("TextLabel")
 infoLbl.Size = UDim2.new(1, 0, 0, 80)
 infoLbl.BackgroundTransparency = 1
-infoLbl.Text = "Config file: orlony/config.json\nRequires executor with writefile/readfile.\nSilent aim requires hookmetamethod + getnamecallmethod."
+infoLbl.Text = "Config: orlony/config.json\nRequires writefile/readfile.\nSilent aim requires hookmetamethod."
 infoLbl.TextColor3 = Color3.fromRGB(160, 150, 180)
 infoLbl.TextSize = 11
 infoLbl.Font = Enum.Font.Code
@@ -1468,7 +1404,7 @@ makeTab("FRIENDS")
 makeTab("CONFIG")
 switchTab("ESP")
 
--- ===== Unload =====
+warn("[orlony] boot: pages built")
 
 local function doUnload()
     CFG.Enabled = false; CFG.AimEnabled = false; CFG.SilentAim = false
@@ -1480,12 +1416,9 @@ local function doUnload()
     for _, plr in ipairs(keys) do pcall(removeESP, plr) end
     Drawings = {}; Snapshots = {}
     pcall(function() aimCircle:Remove() end)
-    if orlonyOrigNamecall and hookmetamethod then
-        pcall(function() hookmetamethod(game, "__namecall", orlonyOrigNamecall) end)
-        orlonyOrigNamecall = nil
-    end
+    uninstallSilentHook()
     pcall(function() ScreenGui:Destroy() end)
-    print("[orlony] unloaded.")
+    warn("[orlony] unloaded.")
 end
 
 local UnloadBtn = Instance.new("TextButton")
@@ -1501,8 +1434,6 @@ local UBC = Instance.new("UICorner"); UBC.CornerRadius = UDim.new(0, 7); UBC.Par
 
 table.insert(connections, UnloadBtn.MouseButton1Click:Connect(doUnload))
 table.insert(connections, Icon.MouseButton2Click:Connect(doUnload))
-
--- ===== Global input =====
 
 table.insert(connections, UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
@@ -1530,8 +1461,6 @@ table.insert(connections, UserInputService.InputBegan:Connect(function(input, gp
         end
     end
 end))
-
--- ===== Menu drag / close =====
 
 local menuDragging, menuDragStart, menuStartPos = false, nil, nil
 table.insert(connections, Header.InputBegan:Connect(function(input)
@@ -1566,8 +1495,6 @@ table.insert(connections, CloseBtn.MouseButton1Click:Connect(function()
     end
 end))
 
--- ===== Local respawn (item 10) =====
-
 table.insert(connections, Player.CharacterAdded:Connect(function()
     task.wait(0.15)
     Camera = Workspace.CurrentCamera
@@ -1576,10 +1503,14 @@ table.insert(connections, Player.CharacterAdded:Connect(function()
     silentAimTargetPos = nil
 end))
 
--- ===== Init =====
-
 refreshBindButtons()
 refreshOverlay()
 rebuildFriendsList()
 
-print("[orlony] loaded v8.0. End or right-click ◈ to unload.")
+warn("[orlony] loaded v8.2. End or right-click ◈ to unload.")
+
+end)  -- bootOk
+
+if not bootOk then
+    warn("[orlony] FATAL: " .. tostring(bootErr))
+end
