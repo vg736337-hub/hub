@@ -551,4 +551,217 @@ local previewScroll = makePage("Preview")
 local previewHolder = Instance.new("Frame")
 previewHolder.Size = UDim2.new(1, -20, 0, 280); previewHolder.Position = UDim2.new(0, 10, 0, 10)
 previewHolder.BackgroundColor3 = Color3.fromRGB(10, 9, 14)
-previewHolder.BorderSizePixel =
+previewHolder.BorderSizePixel = 0; previewHolder.Parent = previewScroll
+local phc = Instance.new("UICorner"); phc.CornerRadius = UDim.new(0, 10); phc.Parent = previewHolder
+
+-- ViewportFrame with mannequin
+local vpf = Instance.new("ViewportFrame")
+vpf.Size = UDim2.new(1, -20, 1, -20); vpf.Position = UDim2.new(0, 10, 0, 10)
+vpf.BackgroundTransparency = 1; vpf.Ambient = Color3.fromRGB(200, 200, 220)
+vpf.LightColor = Color3.fromRGB(255, 255, 255); vpf.Parent = previewHolder
+
+local world = Instance.new("WorldModel")
+world.Parent = vpf
+
+local function makePart(name, size, pos, color)
+    local p = Instance.new("Part")
+    p.Name = name; p.Size = size; p.Position = pos
+    p.Anchored = true; p.CanCollide = false
+    p.Color = color or Color3.fromRGB(200, 200, 200)
+    p.Material = Enum.Material.SmoothPlastic
+    p.Parent = world
+    return p
+end
+
+-- R6 mannequin
+local skin = Color3.fromRGB(255, 220, 170)
+local shirt = Color3.fromRGB(60, 90, 180)
+local pants = Color3.fromRGB(40, 45, 60)
+local head = makePart("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 2.8, 0), skin)
+local torso = makePart("Torso", Vector3.new(2, 2, 1), Vector3.new(0, 1, 0), shirt)
+local lArm = makePart("LeftArm", Vector3.new(1, 2, 1), Vector3.new(-1.5, 1, 0), skin)
+local rArm = makePart("RightArm", Vector3.new(1, 2, 1), Vector3.new(1.5, 1, 0), skin)
+local lLeg = makePart("LeftLeg", Vector3.new(1, 2, 1), Vector3.new(-0.5, -1, 0), pants)
+local rLeg = makePart("RightLeg", Vector3.new(1, 2, 1), Vector3.new(0.5, -1, 0), pants)
+
+local cam = Instance.new("Camera")
+cam.FieldOfView = 40
+cam.Parent = vpf
+vpf.CurrentCamera = cam
+cam.CFrame = CFrame.new(Vector3.new(0, 1, 7), Vector3.new(0, 1, 0))
+
+-- Animate rotate
+local rot = 0
+table.insert(connections, RunService.RenderStepped:Connect(function(dt)
+    if not previewHolder.Visible then return end
+    rot = rot + dt * 0.6
+    cam.CFrame = CFrame.new(Vector3.new(math.sin(rot) * 7, 1.5, math.cos(rot) * 7), Vector3.new(0, 1, 0))
+end))
+
+-- Preview overlay: box frame, name, skel lines (2D overlay on top of viewport)
+local overlay = Instance.new("Frame")
+overlay.Size = UDim2.new(1, 0, 1, 0); overlay.BackgroundTransparency = 1
+overlay.Parent = vpf
+
+-- box outline around mannequin (represented as a UIStroke on overlay)
+previewBoxFrame = Instance.new("Frame")
+previewBoxFrame.Size = UDim2.new(0, 140, 0, 200); previewBoxFrame.Position = UDim2.new(0.5, -70, 0.5, -100)
+previewBoxFrame.BackgroundTransparency = 0.85; previewBoxFrame.BackgroundColor3 = CFG.BoxColor
+previewBoxFrame.BorderSizePixel = 0; previewBoxFrame.Visible = CFG.ShowBox
+previewBoxFrame.Parent = overlay
+local pbfc = Instance.new("UICorner"); pbfc.CornerRadius = UDim.new(0, 4); pbfc.Parent = previewBoxFrame
+local pbfs = Instance.new("UIStroke"); pbfs.Color = CFG.BoxColor; pbfs.Thickness = 2; pbfs.Parent = previewBoxFrame
+previewBoxFrame.UIStroke = pbfs
+
+-- name label
+previewNameFrame = Instance.new("TextLabel")
+previewNameFrame.Size = UDim2.new(0, 200, 0, 20); previewNameFrame.Position = UDim2.new(0.5, -100, 0.5, -125)
+previewNameFrame.BackgroundTransparency = 1; previewNameFrame.Text = "PreviewPlayer [42m]"
+previewNameFrame.TextColor3 = CFG.NameColor; previewNameFrame.TextSize = 13
+previewNameFrame.Font = Enum.Font.GothamBold; previewNameFrame.TextStrokeTransparency = 0
+previewNameFrame.Visible = CFG.ShowName; previewNameFrame.Parent = overlay
+
+-- skeleton overlay (2D lines via Frame thin bars)
+local skelContainer = Instance.new("Frame")
+skelContainer.Size = UDim2.new(1, 0, 1, 0); skelContainer.BackgroundTransparency = 1
+skelContainer.Parent = overlay
+previewSkelFrame = Instance.new("Frame")
+previewSkelFrame.Size = UDim2.new(0, 10, 0, 10); previewSkelFrame.BackgroundTransparency = 1
+previewSkelFrame.Parent = skelContainer
+local psks = Instance.new("UIStroke"); psks.Color = CFG.SkeletonColor; psks.Thickness = 2; psks.Parent = previewSkelFrame
+previewSkelFrame.UIStroke = psks
+
+local function makeSkelLine(x1, y1, x2, y2)
+    local line = Instance.new("Frame")
+    line.BackgroundColor3 = CFG.SkeletonColor
+    line.BorderSizePixel = 0
+    line.AnchorPoint = Vector2.new(0.5, 0.5)
+    local dx, dy = x2 - x1, y2 - y1
+    local len = math.sqrt(dx * dx + dy * dy)
+    line.Size = UDim2.new(0, len, 0, 2)
+    line.Position = UDim2.new(0.5, (x1 + x2) / 2, 0.5, (y1 + y2) / 2)
+    line.Rotation = math.deg(math.atan2(dy, dx))
+    line.Parent = skelContainer
+    return line
+end
+
+-- approximate skeleton coords in preview (overlay center-based offsets)
+local skelLines = {
+    makeSkelLine(0, -50, 0, -20),      -- head-neck
+    makeSkelLine(0, -20, 0, 30),       -- spine
+    makeSkelLine(0, -20, -35, -5),     -- L shoulder
+    makeSkelLine(-35, -5, -50, 40),    -- L arm
+    makeSkelLine(0, -20, 35, -5),      -- R shoulder
+    makeSkelLine(35, -5, 50, 40),      -- R arm
+    makeSkelLine(0, 30, -25, 70),      -- L hip
+    makeSkelLine(-25, 70, -25, 110),   -- L leg
+    makeSkelLine(0, 30, 25, 70),       -- R hip
+    makeSkelLine(25, 70, 25, 110),     -- R leg
+}
+for _, line in ipairs(skelLines) do line.Visible = CFG.ShowSkeleton end
+
+-- arrow preview (bottom of viewport)
+previewArrowFrame = Instance.new("TextLabel")
+previewArrowFrame.Size = UDim2.new(0, 40, 0, 40); previewArrowFrame.Position = UDim2.new(0.5, -20, 1, -60)
+previewArrowFrame.BackgroundTransparency = 1; previewArrowFrame.Text = "▲"
+previewArrowFrame.TextColor3 = CFG.ArrowColor; previewArrowFrame.TextSize = 32
+previewArrowFrame.Font = Enum.Font.GothamBold; previewArrowFrame.Visible = CFG.ShowArrows
+previewArrowFrame.Parent = overlay
+
+-- bottom note
+local noteLbl = Instance.new("TextLabel")
+noteLbl.Size = UDim2.new(1, -20, 0, 60); noteLbl.Position = UDim2.new(0, 10, 0, 300)
+noteLbl.BackgroundTransparency = 1
+noteLbl.Text = "Preview reflects your current settings. Toggle options on ESP tab and colors on RGB tab to see changes live."
+noteLbl.TextColor3 = Color3.fromRGB(150, 140, 170); noteLbl.TextSize = 11
+noteLbl.Font = Enum.Font.Gotham; noteLbl.TextWrapped = true
+noteLbl.TextXAlignment = Enum.TextXAlignment.Left; noteLbl.TextYAlignment = Enum.TextYAlignment.Top
+noteLbl.Parent = previewScroll
+
+-- Update preview visibility each frame
+table.insert(connections, RunService.RenderStepped:Connect(function()
+    if previewBoxFrame then previewBoxFrame.Visible = CFG.ShowBox end
+    if previewNameFrame then previewNameFrame.Visible = CFG.ShowName end
+    if previewSkelFrame and previewSkelFrame.Parent then
+        for _, line in ipairs(skelLines) do
+            line.Visible = CFG.ShowSkeleton
+            line.BackgroundColor3 = CFG.SkeletonColor
+        end
+    end
+    if previewArrowFrame then previewArrowFrame.Visible = CFG.ShowArrows; previewArrowFrame.TextColor3 = CFG.ArrowColor end
+end))
+
+-- Build tabs
+makeTab("ESP")
+makeTab("RGB")
+makeTab("Preview")
+switchTab("ESP")
+
+-- === UNLOAD ===
+local UnloadBtn = Instance.new("TextButton")
+UnloadBtn.Size = UDim2.new(1, -20, 0, 34); UnloadBtn.Position = UDim2.new(0, 10, 1, -44)
+UnloadBtn.BackgroundColor3 = Color3.fromRGB(120, 30, 50)
+UnloadBtn.Text = "Unload Script"
+UnloadBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UnloadBtn.TextSize = 13
+UnloadBtn.Font = Enum.Font.GothamBold; UnloadBtn.BorderSizePixel = 0
+UnloadBtn.AutoButtonColor = false; UnloadBtn.Parent = Menu
+local UBC = Instance.new("UICorner"); UBC.CornerRadius = UDim.new(0, 7); UBC.Parent = UnloadBtn
+
+UnloadBtn.MouseButton1Click:Connect(function()
+    for _, conn in ipairs(connections) do pcall(function() conn:Disconnect() end) end
+    connections = {}
+    for _, data in pairs(Drawings) do
+        for _, obj in pairs(data) do
+            if type(obj) == "table" then
+                for _, line in pairs(obj) do pcall(function() line:Remove() end) end
+            elseif obj.Remove then pcall(function() obj:Remove() end) end
+        end
+    end
+    Drawings = {}
+    pcall(function() ScreenGui:Destroy() end)
+    print("[orlony] unloaded.")
+end)
+
+-- === DRAG ===
+local function makeDraggable(frame, handle)
+    local dragging, dragStart, startPos = false, nil, nil
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true; dragStart = input.Position; startPos = frame.Position
+        end
+    end)
+    local c1 = UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    table.insert(connections, c1)
+    local c2 = UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+    table.insert(connections, c2)
+end
+
+makeDraggable(Menu, Header)
+makeDraggable(Icon, Icon) -- icon draggable
+
+-- icon click toggles menu (only if not dragged much)
+local iconDragStart = nil
+Icon.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        iconDragStart = input.Position
+    end
+end)
+Icon.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        if iconDragStart and (input.Position - iconDragStart).Magnitude < 6 then
+            Menu.Visible = not Menu.Visible
+        end
+        iconDragStart = nil
+    end
+end)
+
+CloseBtn.MouseButton1Click:Connect(function() Menu.Visible = false end)
+
+print("[orlony] loaded. Drag icon. Tabs: ESP / RGB / Preview.")
