@@ -1,6 +1,6 @@
--- orlony ESP v8.2
--- v8.1 minus color wheels (back to RGB sliders), main body in pcall,
--- boot checkpoints. If something breaks — warn fires, rest keeps running.
+-- orlony ESP v8.3
+-- v8.2 + fixed page scrolling: AutomaticCanvasSize, thicker scrollbar,
+-- ClipsDescendants on content, fallback canvas calc.
 
 warn("[orlony] boot start")
 
@@ -74,13 +74,9 @@ table.insert(connections, Workspace:GetPropertyChangedSignal("CurrentCamera"):Co
     Camera = Workspace.CurrentCamera
 end))
 
--- ===== Silent aim state =====
-
 local silentAimTargetPos = nil
 local insideInternalRay = false
 local orlonyOrigNamecall = nil
-
--- ===== Drawing helpers =====
 
 local function newDrawing(cls)
     local d = DrawingNew(cls)
@@ -784,7 +780,7 @@ local HC = Instance.new("UICorner"); HC.CornerRadius = UDim.new(0, 14); HC.Paren
 
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -60, 1, 0); Title.Position = UDim2.new(0, 16, 0, 0)
-Title.BackgroundTransparency = 1; Title.Text = "orlony v8.2"
+Title.BackgroundTransparency = 1; Title.Text = "orlony v8.3"
 Title.TextColor3 = Color3.fromRGB(180, 130, 255); Title.TextSize = 20
 Title.Font = Enum.Font.GothamBold; Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = Header
@@ -813,7 +809,9 @@ local Content = Instance.new("Frame")
 Content.Size = UDim2.new(1, -20, 1, -160)
 Content.Position = UDim2.new(0, 10, 0, 96)
 Content.BackgroundColor3 = Color3.fromRGB(18, 15, 25)
-Content.BorderSizePixel = 0; Content.Parent = Menu
+Content.BorderSizePixel = 0
+Content.ClipsDescendants = true
+Content.Parent = Menu
 local CC = Instance.new("UICorner"); CC.CornerRadius = UDim.new(0, 8); CC.Parent = Content
 
 local Pages = {}
@@ -823,13 +821,16 @@ local function makePage(name)
     sc.Name = name .. "Page"
     sc.Size = UDim2.new(1, 0, 1, 0)
     sc.BackgroundTransparency = 1; sc.BorderSizePixel = 0
-    sc.ScrollBarThickness = 6
+    sc.ScrollBarThickness = 8
     sc.ScrollBarImageColor3 = Color3.fromRGB(180, 130, 255)
+    sc.ScrollBarImageTransparency = 0
     sc.ScrollingDirection = Enum.ScrollingDirection.Y
-    sc.CanvasSize = UDim2.new(0, 0, 0, 500)
+    sc.ScrollingEnabled = true
+    sc.CanvasSize = UDim2.new(0, 0, 0, 0)
+    pcall(function() sc.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
     sc.Visible = false; sc.Parent = Content
     local pad = Instance.new("UIPadding")
-    pad.PaddingTop = UDim.new(0, 6); pad.PaddingBottom = UDim.new(0, 6)
+    pad.PaddingTop = UDim.new(0, 6); pad.PaddingBottom = UDim.new(0, 24)
     pad.PaddingLeft = UDim.new(0, 6); pad.PaddingRight = UDim.new(0, 6)
     pad.Parent = sc
     local lay = Instance.new("UIListLayout")
@@ -840,6 +841,7 @@ local function makePage(name)
 end
 
 local function finalizePage(sc)
+    if sc.AutomaticCanvasSize == Enum.AutomaticSize.Y then return end
     local lay = sc:FindFirstChildOfClass("UIListLayout")
     local pad = sc:FindFirstChildOfClass("UIPadding")
     if not lay then return end
@@ -847,7 +849,7 @@ local function finalizePage(sc)
     local botPad = pad and pad.PaddingBottom.Offset or 0
     local order, totalH, count = 0, topPad + botPad, 0
     for _, c in ipairs(sc:GetChildren()) do
-        if c:IsA("GuiObject") then
+        if c:IsA("GuiObject") and c:FindFirstChildOfClass("UIListLayout") == nil then
             order = order + 1
             c.LayoutOrder = order
             totalH = totalH + c.Size.Y.Offset
@@ -1016,8 +1018,6 @@ local function makeSlider(text, min, max, getter, setter, parent, format)
     end)
 end
 
--- ===== RGB picker (3 sliders, stable, no color wheel) =====
-
 local function makeRGBPicker(text, getter, setter, parent)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(1, 0, 0, 130)
@@ -1163,8 +1163,6 @@ rebuildFriendsList = function()
         FriendsListScroll.CanvasSize = UDim2.new(0, 0, 0, totalH)
     end
 end
-
--- ===== Config save / load =====
 
 local CFG_DIR = "orlony"
 local CFG_FILE = "orlony/config.json"
@@ -1330,7 +1328,7 @@ FriendsListScroll = Instance.new("ScrollingFrame")
 FriendsListScroll.Size = UDim2.new(1, 0, 0, 380)
 FriendsListScroll.BackgroundColor3 = Color3.fromRGB(20, 17, 28)
 FriendsListScroll.BorderSizePixel = 0
-FriendsListScroll.ScrollBarThickness = 6
+FriendsListScroll.ScrollBarThickness = 8
 FriendsListScroll.ScrollBarImageColor3 = Color3.fromRGB(180, 130, 255)
 FriendsListScroll.CanvasSize = UDim2.new(0, 0, 0, 400)
 FriendsListScroll.Parent = friendsPage
@@ -1507,7 +1505,7 @@ refreshBindButtons()
 refreshOverlay()
 rebuildFriendsList()
 
-warn("[orlony] loaded v8.2. End or right-click ◈ to unload.")
+warn("[orlony] loaded v8.3. End or right-click ◈ to unload.")
 
 end)  -- bootOk
 
