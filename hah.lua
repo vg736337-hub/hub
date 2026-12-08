@@ -1,6 +1,5 @@
 -- orlony ESP — HP, Name, Box, Skeleton, Arrows, Preview, RGB tabs
--- Draggable icon, horizontal tabs, live preview
--- Synapse, Krnl, Fluxus, Delta, Arceus compatible
+-- Full corrected build
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -8,16 +7,11 @@ local Workspace = game:GetService("Workspace")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local Camera = Workspace.CurrentCamera
-local LocalPlayer = Players.LocalPlayer
+local Player = Players.LocalPlayer
 
 local CFG = {
-    Enabled = true,
-    ShowBox = true,
-    ShowName = true,
-    ShowHealth = true,
-    ShowSkeleton = true,
-    ShowArrows = true,
-    MaxDistance = 1500,
+    Enabled = true, ShowBox = true, ShowName = true, ShowHealth = true,
+    ShowSkeleton = true, ShowArrows = true, MaxDistance = 1500,
     BoxColor = Color3.fromRGB(0, 255, 0),
     NameColor = Color3.fromRGB(255, 255, 255),
     SkeletonColor = Color3.fromRGB(255, 0, 0),
@@ -27,11 +21,10 @@ local CFG = {
 
 local Drawings = {}
 local DrawingNew = Drawing.new
-local Player = Players.LocalPlayer
 local connections = {}
 
-local function newDrawing(class)
-    local d = DrawingNew(class)
+local function newDrawing(c)
+    local d = DrawingNew(c)
     d.Visible = false; d.Thickness = 1; d.Transparency = 1
     return d
 end
@@ -39,7 +32,7 @@ end
 local function hideData(data)
     for _, obj in pairs(data) do
         if type(obj) == "table" then
-            for _, line in pairs(obj) do if line and line.Visible ~= nil then line.Visible = false end end
+            for _, l in pairs(obj) do if l and l.Visible ~= nil then l.Visible = false end end
         elseif obj and obj.Visible ~= nil then obj.Visible = false end
     end
 end
@@ -49,7 +42,7 @@ local function removeESP(plr)
     if not data then return end
     for _, obj in pairs(data) do
         if type(obj) == "table" then
-            for _, line in pairs(obj) do if line.Remove then line:Remove() end end
+            for _, l in pairs(obj) do if l.Remove then l:Remove() end end
         elseif obj.Remove then obj:Remove() end
     end
     Drawings[plr] = nil
@@ -62,33 +55,32 @@ local function healthColor(hp, maxHp)
     return Color3.fromRGB(255, 0, 0)
 end
 
-local R15_JOINTS = {
-    {"Head", "UpperTorso"}, {"UpperTorso", "LowerTorso"},
-    {"LowerTorso", "LeftUpperLeg"}, {"LeftUpperLeg", "LeftLowerLeg"},
-    {"LeftLowerLeg", "LeftFoot"}, {"LowerTorso", "RightUpperLeg"},
-    {"RightUpperLeg", "RightLowerLeg"}, {"RightLowerLeg", "RightFoot"},
-    {"UpperTorso", "LeftUpperArm"}, {"LeftUpperArm", "LeftLowerArm"},
-    {"LeftLowerArm", "LeftHand"}, {"UpperTorso", "RightUpperArm"},
-    {"RightUpperArm", "RightLowerArm"}, {"RightLowerArm", "RightHand"},
+local R15 = {
+    {"Head","UpperTorso"},{"UpperTorso","LowerTorso"},
+    {"LowerTorso","LeftUpperLeg"},{"LeftUpperLeg","LeftLowerLeg"},
+    {"LeftLowerLeg","LeftFoot"},{"LowerTorso","RightUpperLeg"},
+    {"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"},
+    {"UpperTorso","LeftUpperArm"},{"LeftUpperArm","LeftLowerArm"},
+    {"LeftLowerArm","LeftHand"},{"UpperTorso","RightUpperArm"},
+    {"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},
 }
-local R6_JOINTS = {
-    {"Head", "Torso"}, {"Torso", "Left Arm"}, {"Left Arm", "Left Leg"},
-    {"Torso", "Right Arm"}, {"Right Arm", "Right Leg"},
-    {"Torso", "Left Leg"}, {"Torso", "Right Leg"},
+local R6 = {
+    {"Head","Torso"},{"Torso","Left Arm"},{"Left Arm","Left Leg"},
+    {"Torso","Right Arm"},{"Right Arm","Right Leg"},
+    {"Torso","Left Leg"},{"Torso","Right Leg"},
 }
 
 local function buildESP(plr)
     local data = {}
     if CFG.ShowBox then data.Box = newDrawing("Square") end
-    if CFG.ShowName then
-        data.Name = newDrawing("Text"); data.Name.Size = 14; data.Name.Center = true; data.Name.Outline = true
-    end
+    if CFG.ShowName then data.Name = newDrawing("Text"); data.Name.Size = 14; data.Name.Center = true; data.Name.Outline = true end
     if CFG.ShowHealth then
         data.HealthBar = newDrawing("Square"); data.HealthBar.Thickness = 1; data.HealthBar.Transparency = 0.6
         data.HealthFill = newDrawing("Square"); data.HealthFill.Thickness = 1; data.HealthFill.Transparency = 0.6
     end
     if CFG.ShowSkeleton then
-        local j = {}; for i = 1, 20 do j[i] = newDrawing("Line") end; data.Skeleton = j
+        data.Skeleton = {}
+        for i = 1, 20 do data.Skeleton[i] = newDrawing("Line") end
     end
     if CFG.ShowArrows then
         data.Arrow = newDrawing("Triangle")
@@ -99,20 +91,19 @@ end
 
 local function screenSize() return Camera.ViewportSize end
 local function isOnScreen(pos)
-    local sp, onScreen = Camera:WorldToViewportPoint(pos)
+    local sp, onS = Camera:WorldToViewportPoint(pos)
     local vs = screenSize(); local m = 10
-    return onScreen and sp.Z > 0 and sp.X > m and sp.X < vs.X - m and sp.Y > m and sp.Y < vs.Y - m
+    return onS and sp.Z > 0 and sp.X > m and sp.X < vs.X - m and sp.Y > m and sp.Y < vs.Y - m
 end
 local function getArrowData(worldPos)
     local vs = screenSize()
     local center = Vector2.new(vs.X / 2, vs.Y / 2)
-    local camSpace = Camera.CFrame:PointToObjectSpace(worldPos)
-    local sd = Vector2.new(camSpace.X, -camSpace.Y)
+    local cs = Camera.CFrame:PointToObjectSpace(worldPos)
+    local sd = Vector2.new(cs.X, -cs.Y)
     if sd.Magnitude < 0.001 then sd = Vector2.new(0, 1) else sd = sd.Unit end
     local angle = math.atan2(sd.Y, sd.X)
     local radius = math.min(vs.X, vs.Y) * 0.38
-    local arrowPos = center + Vector2.new(math.cos(angle), math.sin(angle)) * radius
-    return arrowPos, angle
+    return center + Vector2.new(math.cos(angle), math.sin(angle)) * radius, angle
 end
 
 table.insert(connections, RunService.RenderStepped:Connect(function()
@@ -137,9 +128,9 @@ table.insert(connections, RunService.RenderStepped:Connect(function()
                     if onScreen then
                         if data.Arrow then data.Arrow.Visible = false; data.ArrowDist.Visible = false end
                         local top = pos + Vector3.new(0, 3, 0)
-                        local bottom = pos - Vector3.new(0, 3, 0)
+                        local bot = pos - Vector3.new(0, 3, 0)
                         local ts, tv = Camera:WorldToViewportPoint(top)
-                        local bs, bv = Camera:WorldToViewportPoint(bottom)
+                        local bs, bv = Camera:WorldToViewportPoint(bot)
                         if tv and bv then
                             local h = math.abs(ts.Y - bs.Y)
                             local w = h * 0.55
@@ -169,7 +160,7 @@ table.insert(connections, RunService.RenderStepped:Connect(function()
                                 data.HealthFill.Color = healthColor(hum.Health, hum.MaxHealth)
                             end
                             if CFG.ShowSkeleton and data.Skeleton then
-                                local joints = (hum.RigType == Enum.HumanoidRigType.R15) and R15_JOINTS or R6_JOINTS
+                                local joints = (hum.RigType == Enum.HumanoidRigType.R15) and R15 or R6
                                 local idx = 1
                                 for _, pair in ipairs(joints) do
                                     local a = char:FindFirstChild(pair[1])
@@ -197,17 +188,17 @@ table.insert(connections, RunService.RenderStepped:Connect(function()
                         if data.Skeleton then for _, l in ipairs(data.Skeleton) do l.Visible = false end end
                         if CFG.ShowArrows and data.Arrow then
                             local arrowPos, angle = getArrowData(pos)
-                            local size = 10
+                            local sz = 10
                             local dV = Vector2.new(math.cos(angle), math.sin(angle))
                             local perp = Vector2.new(-dV.Y, dV.X)
                             data.Arrow.Visible = true
                             data.Arrow.Color = CFG.ArrowColor
-                            data.Arrow.PointA = arrowPos + dV * size
-                            data.Arrow.PointB = arrowPos - dV * size + perp * size * 0.6
-                            data.Arrow.PointC = arrowPos - dV * size - perp * size * 0.6
+                            data.Arrow.PointA = arrowPos + dV * sz
+                            data.Arrow.PointB = arrowPos - dV * sz + perp * sz * 0.6
+                            data.Arrow.PointC = arrowPos - dV * sz - perp * sz * 0.6
                             data.ArrowDist.Visible = true
                             data.ArrowDist.Text = math.floor(dist) .. "m"
-                            data.ArrowDist.Position = arrowPos + dV * (size + 14) - Vector2.new(0, 6)
+                            data.ArrowDist.Position = arrowPos + dV * (sz + 14) - Vector2.new(0, 6)
                             data.ArrowDist.Color = CFG.ArrowColor
                         end
                     end
@@ -230,15 +221,55 @@ ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; ScreenGui.IgnoreGuiInset
 pcall(function() ScreenGui.Parent = game:GetService("CoreGui") end)
 if not ScreenGui.Parent then ScreenGui.Parent = Player:WaitForChild("PlayerGui") end
 
+-- === ICON (single TextButton, drag + click) ===
 local Icon = Instance.new("TextButton")
-Icon.Size = UDim2.new(0, 50, 0, 50); Icon.Position = UDim2.new(0, 20, 0, 120)
-Icon.BackgroundColor3 = Color3.fromRGB(20, 18, 28); Icon.BorderSizePixel = 0
-Icon.Text = "◈"; Icon.TextColor3 = Color3.fromRGB(180, 130, 255)
-Icon.TextSize = 30; Icon.Font = Enum.Font.GothamBold
-Icon.AutoButtonColor = false; Icon.Parent = ScreenGui
+Icon.Size = UDim2.new(0, 50, 0, 50)
+Icon.Position = UDim2.new(0, 20, 0, 120)
+Icon.BackgroundColor3 = Color3.fromRGB(20, 18, 28)
+Icon.BorderSizePixel = 0
+Icon.Text = "◈"
+Icon.TextColor3 = Color3.fromRGB(180, 130, 255)
+Icon.TextSize = 30
+Icon.Font = Enum.Font.GothamBold
+Icon.AutoButtonColor = false
+Icon.Active = true
+Icon.Parent = ScreenGui
 local IC = Instance.new("UICorner"); IC.CornerRadius = UDim.new(0, 14); IC.Parent = Icon
 local IS = Instance.new("UIStroke"); IS.Color = Color3.fromRGB(180, 130, 255); IS.Thickness = 1.5; IS.Transparency = 0.2; IS.Parent = Icon
 
+-- Icon drag (manual, on TextButton itself)
+local iconDragging = false
+local iconDragOffset = Vector2.new(0, 0)
+local iconMoved = 0
+
+Icon.MouseButton1Down:Connect(function()
+    iconDragging = true
+    iconMoved = 0
+    local mp = UserInputService:GetMouseLocation()
+    iconDragOffset = mp - Vector2.new(Icon.AbsolutePosition.X, Icon.AbsolutePosition.Y)
+end)
+
+local iconMoveConn = UserInputService.InputChanged:Connect(function(input)
+    if iconDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local mp = UserInputService:GetMouseLocation()
+        local newPos = mp - iconDragOffset
+        Icon.Position = UDim2.new(0, newPos.X, 0, newPos.Y)
+        iconMoved = iconMoved + 1
+    end
+end)
+table.insert(connections, iconMoveConn)
+
+local iconUpConn = UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        if iconDragging and iconMoved < 3 then
+            Menu.Visible = not Menu.Visible
+        end
+        iconDragging = false
+    end
+end)
+table.insert(connections, iconUpConn)
+
+-- === MENU ===
 local Menu = Instance.new("Frame")
 Menu.Size = UDim2.new(0, 380, 0, 460)
 Menu.Position = UDim2.new(0, 90, 0, 120)
@@ -268,6 +299,7 @@ CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255); CloseBtn.TextSize = 18
 CloseBtn.Font = Enum.Font.GothamBold; CloseBtn.BorderSizePixel = 0; CloseBtn.Parent = Header
 local CBC = Instance.new("UICorner"); CBC.CornerRadius = UDim.new(0, 8); CBC.Parent = CloseBtn
 
+-- === TABS ===
 local TabBar = Instance.new("Frame")
 TabBar.Size = UDim2.new(1, -20, 0, 36); TabBar.Position = UDim2.new(0, 10, 0, 52)
 TabBar.BackgroundColor3 = Color3.fromRGB(22, 19, 30); TabBar.BorderSizePixel = 0
@@ -303,29 +335,28 @@ local function makeTab(name)
     btn.BackgroundColor3 = Color3.fromRGB(35, 30, 48)
     btn.Text = name
     btn.TextColor3 = Color3.fromRGB(200, 200, 210)
-    btn.TextSize = 13
-    btn.Font = Enum.Font.GothamBold
-    btn.BorderSizePixel = 0
-    btn.AutoButtonColor = false
+    btn.TextSize = 13; btn.Font = Enum.Font.GothamBold
+    btn.BorderSizePixel = 0; btn.AutoButtonColor = false
     btn.Parent = TabBar
     local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 6); c.Parent = btn
     btn.MouseButton1Click:Connect(function() switchTab(name) end)
-    return btn
 end
 
+-- Content area (fixed height to not overlap unload)
 local Content = Instance.new("Frame")
-Content.Size = UDim2.new(1, -20, 1, -104); Content.Position = UDim2.new(0, 10, 0, 96)
+Content.Size = UDim2.new(1, -20, 1, -150)
+Content.Position = UDim2.new(0, 10, 0, 96)
 Content.BackgroundTransparency = 1; Content.Parent = Menu
 
 local function makePage(name)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(1, 0, 1, 0)
-    frame.BackgroundTransparency = 1
-    frame.Visible = false
+    frame.BackgroundTransparency = 1; frame.Visible = false
     frame.Parent = Content
     local sc = Instance.new("ScrollingFrame")
-    sc.Size = UDim2.new(1, 0, 1, 0); sc.BackgroundTransparency = 1; sc.BorderSizePixel = 0
-    sc.ScrollBarThickness = 4; sc.ScrollBarImageColor3 = Color3.fromRGB(180, 130, 255)
+    sc.Size = UDim2.new(1, 0, 1, 0); sc.BackgroundTransparency = 1
+    sc.BorderSizePixel = 0; sc.ScrollBarThickness = 4
+    sc.ScrollBarImageColor3 = Color3.fromRGB(180, 130, 255)
     sc.CanvasSize = UDim2.new(0, 0, 0, 0)
     sc.AutomaticCanvasSize = Enum.AutomaticSize.Y
     sc.Parent = frame
@@ -373,9 +404,9 @@ local function makeToggle(text, getter, setter, parent)
 
     btn.MouseButton1Click:Connect(function()
         setter(not getter())
-        local active = getter()
-        TweenService:Create(box, TweenInfo.new(0.15), {BackgroundColor3 = active and Color3.fromRGB(180, 130, 255) or Color3.fromRGB(50, 45, 60)}):Play()
-        TweenService:Create(dot, TweenInfo.new(0.15), {Position = active and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)}):Play()
+        local a = getter()
+        TweenService:Create(box, TweenInfo.new(0.15), {BackgroundColor3 = a and Color3.fromRGB(180, 130, 255) or Color3.fromRGB(50, 45, 60)}):Play()
+        TweenService:Create(dot, TweenInfo.new(0.15), {Position = a and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)}):Play()
     end)
 end
 
@@ -437,25 +468,26 @@ makeToggle("Team Check", function() return CFG.TeamCheck end, function(v) CFG.Te
 makeLabel("SETTINGS", espScroll)
 makeSlider("Max Distance", 100, 5000, function() return CFG.MaxDistance end, function(v) CFG.MaxDistance = v end, espScroll)
 
+-- === RGB PAGE ===
 local rgbScroll = makePage("RGB")
 local previewBoxFrame, previewSkelFrame, previewArrowFrame, previewNameFrame
 
 local function makeColorPicker(text, getter, setter, parent, previewRef)
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, 0, 0, 120)
+    frame.Size = UDim2.new(1, 0, 0, 130)
     frame.BackgroundColor3 = Color3.fromRGB(26, 22, 36)
     frame.BorderSizePixel = 0; frame.Parent = parent
     local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 7); c.Parent = frame
 
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -60, 0, 28); lbl.Position = UDim2.new(0, 12, 0, 0)
+    lbl.Size = UDim2.new(1, -60, 0, 30); lbl.Position = UDim2.new(0, 12, 0, 2)
     lbl.BackgroundTransparency = 1; lbl.Text = text
     lbl.TextColor3 = Color3.fromRGB(230, 230, 240); lbl.TextSize = 13
     lbl.Font = Enum.Font.Gotham; lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Parent = frame
 
     local preview = Instance.new("Frame")
-    preview.Size = UDim2.new(0, 28, 0, 28); preview.Position = UDim2.new(1, -40, 0, 0)
+    preview.Size = UDim2.new(0, 28, 0, 28); preview.Position = UDim2.new(1, -40, 0, 2)
     preview.BackgroundColor3 = getter(); preview.BorderSizePixel = 0; preview.Parent = frame
     local pc = Instance.new("UICorner"); pc.CornerRadius = UDim.new(0, 5); pc.Parent = preview
 
@@ -468,7 +500,7 @@ local function makeColorPicker(text, getter, setter, parent, previewRef)
 
     local function row(y, name, val, cb)
         local rowF = Instance.new("Frame")
-        rowF.Size = UDim2.new(1, -24, 0, 24); rowF.Position = UDim2.new(0, 12, 0, y)
+        rowF.Size = UDim2.new(1, -24, 0, 26); rowF.Position = UDim2.new(0, 12, 0, y)
         rowF.BackgroundTransparency = 1; rowF.Parent = frame
 
         local lb = Instance.new("TextLabel")
@@ -513,9 +545,9 @@ local function makeColorPicker(text, getter, setter, parent, previewRef)
         table.insert(connections, c2)
     end
 
-    row(36, "R", r, function(v) r = v; apply() end)
-    row(62, "G", g, function(v) g = v; apply() end)
-    row(88, "B", b, function(v) b = v; apply() end)
+    row(40, "R", r, function(v) r = v; apply() end)
+    row(66, "G", g, function(v) g = v; apply() end)
+    row(92, "B", b, function(v) b = v; apply() end)
 end
 
 makeLabel("COLORS", rgbScroll)
@@ -524,9 +556,10 @@ makeColorPicker("Skeleton Color", function() return CFG.SkeletonColor end, funct
 makeColorPicker("Arrow Color", function() return CFG.ArrowColor end, function(c) CFG.ArrowColor = c end, rgbScroll, function(c) if previewArrowFrame then previewArrowFrame.TextColor3 = c end end)
 makeColorPicker("Name Color", function() return CFG.NameColor end, function(c) CFG.NameColor = c end, rgbScroll, function(c) if previewNameFrame then previewNameFrame.TextColor3 = c end end)
 
+-- === PREVIEW PAGE ===
 local previewScroll = makePage("Preview")
 local previewHolder = Instance.new("Frame")
-previewHolder.Size = UDim2.new(1, -20, 0, 280); previewHolder.Position = UDim2.new(0, 10, 0, 10)
+previewHolder.Size = UDim2.new(1, -20, 0, 250); previewHolder.Position = UDim2.new(0, 10, 0, 10)
 previewHolder.BackgroundColor3 = Color3.fromRGB(10, 9, 14)
 previewHolder.BorderSizePixel = 0; previewHolder.Parent = previewScroll
 local phc = Instance.new("UICorner"); phc.CornerRadius = UDim.new(0, 10); phc.Parent = previewHolder
@@ -546,15 +579,12 @@ local function makePart(name, size, pos, color)
     return p
 end
 
-local skin = Color3.fromRGB(255, 220, 170)
-local shirt = Color3.fromRGB(60, 90, 180)
-local pants = Color3.fromRGB(40, 45, 60)
-makePart("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 2.8, 0), skin)
-makePart("Torso", Vector3.new(2, 2, 1), Vector3.new(0, 1, 0), shirt)
-makePart("LeftArm", Vector3.new(1, 2, 1), Vector3.new(-1.5, 1, 0), skin)
-makePart("RightArm", Vector3.new(1, 2, 1), Vector3.new(1.5, 1, 0), skin)
-makePart("LeftLeg", Vector3.new(1, 2, 1), Vector3.new(-0.5, -1, 0), pants)
-makePart("RightLeg", Vector3.new(1, 2, 1), Vector3.new(0.5, -1, 0), pants)
+makePart("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 2.8, 0), Color3.fromRGB(255, 220, 170))
+makePart("Torso", Vector3.new(2, 2, 1), Vector3.new(0, 1, 0), Color3.fromRGB(60, 90, 180))
+makePart("LeftArm", Vector3.new(1, 2, 1), Vector3.new(-1.5, 1, 0), Color3.fromRGB(255, 220, 170))
+makePart("RightArm", Vector3.new(1, 2, 1), Vector3.new(1.5, 1, 0), Color3.fromRGB(255, 220, 170))
+makePart("LeftLeg", Vector3.new(1, 2, 1), Vector3.new(-0.5, -1, 0), Color3.fromRGB(40, 45, 60))
+makePart("RightLeg", Vector3.new(1, 2, 1), Vector3.new(0.5, -1, 0), Color3.fromRGB(40, 45, 60))
 
 local cam = Instance.new("Camera")
 cam.FieldOfView = 40; cam.Parent = vpf; vpf.CurrentCamera = cam
@@ -571,7 +601,7 @@ local overlay = Instance.new("Frame")
 overlay.Size = UDim2.new(1, 0, 1, 0); overlay.BackgroundTransparency = 1; overlay.Parent = vpf
 
 previewBoxFrame = Instance.new("Frame")
-previewBoxFrame.Size = UDim2.new(0, 140, 0, 200); previewBoxFrame.Position = UDim2.new(0.5, -70, 0.5, -100)
+previewBoxFrame.Size = UDim2.new(0, 120, 0, 180); previewBoxFrame.Position = UDim2.new(0.5, -60, 0.5, -90)
 previewBoxFrame.BackgroundTransparency = 0.85; previewBoxFrame.BackgroundColor3 = CFG.BoxColor
 previewBoxFrame.BorderSizePixel = 0; previewBoxFrame.Visible = CFG.ShowBox; previewBoxFrame.Parent = overlay
 local pbfc = Instance.new("UICorner"); pbfc.CornerRadius = UDim.new(0, 4); pbfc.Parent = previewBoxFrame
@@ -579,7 +609,7 @@ local pbfs = Instance.new("UIStroke"); pbfs.Color = CFG.BoxColor; pbfs.Thickness
 previewBoxFrame.UIStroke = pbfs
 
 previewNameFrame = Instance.new("TextLabel")
-previewNameFrame.Size = UDim2.new(0, 200, 0, 20); previewNameFrame.Position = UDim2.new(0.5, -100, 0.5, -125)
+previewNameFrame.Size = UDim2.new(0, 200, 0, 20); previewNameFrame.Position = UDim2.new(0.5, -100, 0.5, -115)
 previewNameFrame.BackgroundTransparency = 1; previewNameFrame.Text = "PreviewPlayer [42m]"
 previewNameFrame.TextColor3 = CFG.NameColor; previewNameFrame.TextSize = 13
 previewNameFrame.Font = Enum.Font.GothamBold; previewNameFrame.TextStrokeTransparency = 0
@@ -609,37 +639,26 @@ local function makeSkelLine(x1, y1, x2, y2)
 end
 
 local skelLines = {
-    makeSkelLine(0, -50, 0, -20), makeSkelLine(0, -20, 0, 30),
-    makeSkelLine(0, -20, -35, -5), makeSkelLine(-35, -5, -50, 40),
-    makeSkelLine(0, -20, 35, -5), makeSkelLine(35, -5, 50, 40),
-    makeSkelLine(0, 30, -25, 70), makeSkelLine(-25, 70, -25, 110),
-    makeSkelLine(0, 30, 25, 70), makeSkelLine(25, 70, 25, 110),
+    makeSkelLine(0, -45, 0, -18), makeSkelLine(0, -18, 0, 28),
+    makeSkelLine(0, -18, -30, -5), makeSkelLine(-30, -5, -45, 35),
+    makeSkelLine(0, -18, 30, -5), makeSkelLine(30, -5, 45, 35),
+    makeSkelLine(0, 28, -22, 62), makeSkelLine(-22, 62, -22, 98),
+    makeSkelLine(0, 28, 22, 62), makeSkelLine(22, 62, 22, 98),
 }
 for _, line in ipairs(skelLines) do line.Visible = CFG.ShowSkeleton end
 
 previewArrowFrame = Instance.new("TextLabel")
-previewArrowFrame.Size = UDim2.new(0, 40, 0, 40); previewArrowFrame.Position = UDim2.new(0.5, -20, 1, -60)
+previewArrowFrame.Size = UDim2.new(0, 40, 0, 40); previewArrowFrame.Position = UDim2.new(0.5, -20, 1, -55)
 previewArrowFrame.BackgroundTransparency = 1; previewArrowFrame.Text = "▲"
 previewArrowFrame.TextColor3 = CFG.ArrowColor; previewArrowFrame.TextSize = 32
 previewArrowFrame.Font = Enum.Font.GothamBold; previewArrowFrame.Visible = CFG.ShowArrows
 previewArrowFrame.Parent = overlay
 
-local noteLbl = Instance.new("TextLabel")
-noteLbl.Size = UDim2.new(1, -20, 0, 60); noteLbl.Position = UDim2.new(0, 10, 0, 300)
-noteLbl.BackgroundTransparency = 1
-noteLbl.Text = "Preview reflects your current settings. Toggle options on ESP tab and colors on RGB tab to see changes live."
-noteLbl.TextColor3 = Color3.fromRGB(150, 140, 170); noteLbl.TextSize = 11
-noteLbl.Font = Enum.Font.Gotham; noteLbl.TextWrapped = true
-noteLbl.TextXAlignment = Enum.TextXAlignment.Left; noteLbl.TextYAlignment = Enum.TextYAlignment.Top
-noteLbl.Parent = previewScroll
-
 table.insert(connections, RunService.RenderStepped:Connect(function()
     if previewBoxFrame then previewBoxFrame.Visible = CFG.ShowBox end
     if previewNameFrame then previewNameFrame.Visible = CFG.ShowName end
-    if previewSkelFrame and previewSkelFrame.Parent then
-        for _, line in ipairs(skelLines) do
-            line.Visible = CFG.ShowSkeleton; line.BackgroundColor3 = CFG.SkeletonColor
-        end
+    for _, line in ipairs(skelLines) do
+        line.Visible = CFG.ShowSkeleton; line.BackgroundColor3 = CFG.SkeletonColor
     end
     if previewArrowFrame then previewArrowFrame.Visible = CFG.ShowArrows; previewArrowFrame.TextColor3 = CFG.ArrowColor end
 end))
@@ -649,6 +668,7 @@ makeTab("RGB")
 makeTab("Preview")
 switchTab("ESP")
 
+-- === UNLOAD ===
 local UnloadBtn = Instance.new("TextButton")
 UnloadBtn.Size = UDim2.new(1, -20, 0, 34); UnloadBtn.Position = UDim2.new(0, 10, 1, -44)
 UnloadBtn.BackgroundColor3 = Color3.fromRGB(120, 30, 50)
@@ -664,7 +684,7 @@ UnloadBtn.MouseButton1Click:Connect(function()
     for _, data in pairs(Drawings) do
         for _, obj in pairs(data) do
             if type(obj) == "table" then
-                for _, line in pairs(obj) do pcall(function() line:Remove() end) end
+                for _, l in pairs(obj) do pcall(function() l:Remove() end) end
             elseif obj.Remove then pcall(function() obj:Remove() end) end
         end
     end
@@ -673,37 +693,27 @@ UnloadBtn.MouseButton1Click:Connect(function()
     print("[orlony] unloaded.")
 end)
 
--- === DRAG + CLICK (combined, works) ===
-local function makeDraggable(frame, handle, toggleOnClick)
-    local dragging, dragStart, startPos = false, nil, nil
-    local moved = 0
-    handle.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true; dragStart = input.Position; startPos = frame.Position; moved = 0
-        end
-    end)
-    local c1 = UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStart
-            moved = delta.Magnitude
-            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-        end
-    end)
-    table.insert(connections, c1)
-    local c2 = UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-            if toggleOnClick and moved < 6 then
-                Menu.Visible = not Menu.Visible
-            end
-        end
-    end)
-    table.insert(connections, c2)
-end
-
-makeDraggable(Menu, Header, false)
-makeDraggable(Icon, Icon, true)
+-- === MENU DRAG (header) ===
+local menuDragging, menuDragStart, menuStartPos = false, nil, nil
+Header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        menuDragging = true; menuDragStart = input.Position; menuStartPos = Menu.Position
+    end
+end)
+local mc1 = UserInputService.InputChanged:Connect(function(input)
+    if menuDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local d = input.Position - menuDragStart
+        Menu.Position = UDim2.new(menuStartPos.X.Scale, menuStartPos.X.Offset + d.X, menuStartPos.Y.Scale, menuStartPos.Y.Offset + d.Y)
+    end
+end)
+table.insert(connections, mc1)
+local mc2 = UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        menuDragging = false
+    end
+end)
+table.insert(connections, mc2)
 
 CloseBtn.MouseButton1Click:Connect(function() Menu.Visible = false end)
 
-print("[orlony] loaded. Drag icon. Tabs: ESP / RGB / Preview.")
+print("[orlony] loaded. Click ◈ to open menu.")
