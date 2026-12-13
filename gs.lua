@@ -100,7 +100,6 @@ local State = {
 local CFG = State
 local Friends = {}
 
--- FIX 1: include Color3 / EnumItem (userdata) in defaults
 local DEFAULT_CFG = {}
 for k, v in pairs(CFG) do
     if type(v) ~= "table" then DEFAULT_CFG[k] = v end
@@ -569,7 +568,6 @@ if espEnabled then
 
         if not CFG.AimEnabled then aimTarget = nil return end
 
-        -- FIX 3: use vs (screenSize) for center, matches aimCircle position
         local center = Vector2.new(vs.X / 2, vs.Y / 2)
         local origin = c.CFrame.Position
         local maxD = CFG.AimDistance or 400
@@ -672,7 +670,6 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
--- FIX 6: CoreGui -> PlayerGui -> gethui (gethui last, may be hidden)
 local placedGui = false
 if CoreGui then
     local okC = pcall(function() gui.Parent = CoreGui end)
@@ -687,10 +684,403 @@ if not placedGui and genv.gethui then
 end
 genv.UniUI = gui
 
--- rest of the GUI code is IDENTICAL to v1.4 except colorPickerRow UIPadding fix
--- (paste the entire GUI section from v1.4 here, with colorPickerRow replaced by:)
+local WIN_W, WIN_H = 470, 320
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, WIN_W, 0, WIN_H)
+main.Position = UDim2.new(0.5, -WIN_W / 2, 0.5, -WIN_H / 2)
+main.BackgroundColor3 = C_BG
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Parent = gui
+corner(main, 12)
+Instance.new("UIStroke", main).Color = Color3.fromRGB(60, 60, 72)
 
--- FIX 2: single UIPadding on colorPickerRow card
+local bar = Instance.new("Frame")
+bar.Size = UDim2.new(1, 0, 0, 32)
+bar.BackgroundColor3 = C_BAR
+bar.BorderSizePixel = 0
+bar.Parent = main
+
+local titleBox = Instance.new("Frame")
+titleBox.Size = UDim2.new(1, -220, 1, 0)
+titleBox.Position = UDim2.new(0, 12, 0, 0)
+titleBox.BackgroundTransparency = 1
+titleBox.Parent = bar
+local tbl = Instance.new("UIListLayout", titleBox)
+tbl.FillDirection = Enum.FillDirection.Horizontal
+tbl.VerticalAlignment = Enum.VerticalAlignment.Center
+tbl.SortOrder = Enum.SortOrder.LayoutOrder
+tbl.Padding = UDim.new(0, 5)
+
+local title = lbl(titleBox, "UNIVERSAL ESP V1.5", 12, true, WHITE, UDim2.new(0, 0, 0, 16))
+title.AutomaticSize = Enum.AutomaticSize.X
+title.LayoutOrder = 1
+local credit = lbl(titleBox, "orlony + D33RZN", 7, false, C_GRAY, UDim2.new(0, 0, 0, 10))
+credit.AutomaticSize = Enum.AutomaticSize.X
+credit.LayoutOrder = 2
+
+local search = Instance.new("TextBox")
+search.Size = UDim2.new(0, 120, 0, 22)
+search.Position = UDim2.new(1, -196, 0, 5)
+search.BackgroundColor3 = C_BG
+search.PlaceholderText = "Search"
+search.PlaceholderColor3 = C_GRAY
+search.Text = ""
+search.TextColor3 = WHITE
+search.Font = Enum.Font.Gotham
+search.TextSize = 11
+search.ClearTextOnFocus = false
+search.Parent = bar
+corner(search, 6)
+
+local function barBtn(text, xOff, color)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, 28, 0, 22)
+    b.Position = UDim2.new(1, xOff, 0, 5)
+    b.BackgroundColor3 = color
+    b.Text = text
+    b.TextColor3 = WHITE
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 13
+    b.Parent = bar
+    corner(b, 6)
+    return b
+end
+local minBtn = barBtn("-", -64, C_OFF)
+local closeBtn = barBtn("X", -32, Color3.fromRGB(200, 50, 50))
+
+local dlg = Instance.new("Frame")
+dlg.Size = UDim2.new(1, 0, 1, 0)
+dlg.BackgroundColor3 = Color3.new(0, 0, 0)
+dlg.BackgroundTransparency = 0.45
+dlg.BorderSizePixel = 0
+dlg.Active = true
+dlg.Visible = false
+dlg.ZIndex = 50
+dlg.Parent = main
+
+local dbox = Instance.new("Frame")
+dbox.Size = UDim2.new(0, 270, 0, 110)
+dbox.AnchorPoint = Vector2.new(0.5, 0.5)
+dbox.Position = UDim2.new(0.5, 0, 0.5, 0)
+dbox.BackgroundColor3 = C_ROW
+dbox.BorderSizePixel = 0
+dbox.ZIndex = 51
+dbox.Parent = dlg
+corner(dbox, 10)
+Instance.new("UIStroke", dbox).Color = Color3.fromRGB(70, 70, 85)
+
+local dtxt = lbl(dbox, "Do you want to close this window", 13, true, WHITE,
+    UDim2.new(1, -20, 0, 50), UDim2.new(0, 10, 0, 10))
+dtxt.TextWrapped = true
+dtxt.TextXAlignment = Enum.TextXAlignment.Center
+dtxt.ZIndex = 52
+
+local function dlgBtn(text, xScale, xOff, color)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, 105, 0, 30)
+    b.Position = UDim2.new(xScale, xOff, 1, -42)
+    b.BackgroundColor3 = color
+    b.Text = text
+    b.TextColor3 = WHITE
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 13
+    b.ZIndex = 52
+    b.Parent = dbox
+    corner(b, 8)
+    return b
+end
+local noBtn = dlgBtn("No", 0, 20, C_OFF)
+local yesBtn = dlgBtn("Yes", 1, -125, Color3.fromRGB(200, 50, 50))
+
+do
+    local dragging, startPos, startPoint, dragInput
+    bar.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1
+            or i.UserInputType == Enum.UserInputType.Touch then
+            dragging, dragInput = true, i
+            startPoint, startPos = i.Position, main.Position
+        end
+    end)
+    track(UIS.InputChanged:Connect(function(i)
+        if dragging and (i == dragInput or i.UserInputType == Enum.UserInputType.MouseMovement) then
+            local d = i.Position - startPoint
+            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+                startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end))
+    track(UIS.InputEnded:Connect(function(i)
+        if i == dragInput then dragging = false end
+    end))
+end
+
+local mini = Instance.new("TextButton")
+mini.Size = UDim2.new(0, 46, 0, 46)
+mini.BackgroundColor3 = C_BAR
+mini.AutoButtonColor = false
+mini.Text = "E"
+mini.TextColor3 = WHITE
+mini.Font = Enum.Font.GothamBold
+mini.TextSize = 22
+mini.Position = UDim2.new(0, 16, 0.5, -23)
+mini.Visible = false
+mini.Parent = gui
+corner(mini, 12)
+Instance.new("UIStroke", mini).Color = Color3.fromRGB(180, 130, 255)
+
+local iconPlaced = false
+minBtn.MouseButton1Click:Connect(function()
+    if not iconPlaced then mini.Position = main.Position; iconPlaced = true end
+    main.Visible = false
+    mini.Visible = true
+end)
+
+do
+    local dragging, moved, startPoint, startPos, dragInput
+    mini.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1
+            or i.UserInputType == Enum.UserInputType.Touch then
+            dragging, moved, dragInput = true, false, i
+            startPoint, startPos = i.Position, mini.Position
+        end
+    end)
+    track(UIS.InputChanged:Connect(function(i)
+        if dragging and (i == dragInput or i.UserInputType == Enum.UserInputType.MouseMovement) then
+            local d = i.Position - startPoint
+            if d.Magnitude > 8 then moved = true end
+            if moved then
+                mini.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+                    startPos.Y.Scale, startPos.Y.Offset + d.Y)
+            end
+        end
+    end))
+    track(UIS.InputEnded:Connect(function(i)
+        if dragging and i == dragInput then
+            dragging = false
+            if not moved then mini.Visible = false; main.Visible = true end
+        end
+    end))
+end
+
+local body = Instance.new("Frame")
+body.Size = UDim2.new(1, 0, 1, -32)
+body.Position = UDim2.new(0, 0, 0, 32)
+body.BackgroundTransparency = 1
+body.Parent = main
+
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, 96, 1, 0)
+sidebar.BackgroundColor3 = C_BAR
+sidebar.BorderSizePixel = 0
+sidebar.Parent = body
+
+local tabList = Instance.new("Frame")
+tabList.Size = UDim2.new(1, 0, 1, 0)
+tabList.BackgroundTransparency = 1
+tabList.Parent = sidebar
+do
+    local tl = Instance.new("UIListLayout", tabList)
+    tl.Padding = UDim.new(0, 2)
+    tl.SortOrder = Enum.SortOrder.LayoutOrder
+    local tp = Instance.new("UIPadding", tabList)
+    tp.PaddingTop = UDim.new(0, 8)
+    tp.PaddingLeft = UDim.new(0, 6)
+    tp.PaddingRight = UDim.new(0, 6)
+end
+
+local pages, tabs = {}, {}
+local function newPage(name)
+    local p = Instance.new("ScrollingFrame")
+    p.Size = UDim2.new(1, -96, 1, 0)
+    p.Position = UDim2.new(0, 96, 0, 0)
+    p.BackgroundTransparency = 1
+    p.BorderSizePixel = 0
+    p.ScrollBarThickness = 4
+    p.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    p.CanvasSize = UDim2.new(0, 0, 0, 0)
+    p.Visible = false
+    p.Parent = body
+    local l = Instance.new("UIListLayout", p)
+    l.Padding = UDim.new(0, 6)
+    l.SortOrder = Enum.SortOrder.LayoutOrder
+    local pad = Instance.new("UIPadding", p)
+    pad.PaddingLeft = UDim.new(0, 8)
+    pad.PaddingRight = UDim.new(0, 8)
+    pad.PaddingTop = UDim.new(0, 8)
+    pad.PaddingBottom = UDim.new(0, 8)
+    pages[name] = p
+    return p
+end
+
+local function setTab(name)
+    for n, p in pairs(pages) do p.Visible = (n == name) end
+    for n, b in pairs(tabs) do
+        b.BackgroundColor3 = (n == name) and C_ROW or C_BAR
+        b.TextColor3 = (n == name) and WHITE or C_GRAY
+    end
+end
+
+local function newTab(name, ord, label)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, 0, 0, 25)
+    b.Text = label or name
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 11
+    b.TextXAlignment = Enum.TextXAlignment.Center
+    b.LayoutOrder = ord
+    b.Parent = tabList
+    corner(b, 8)
+    tabs[name] = b
+    b.MouseButton1Click:Connect(function() setTab(name) end)
+end
+
+local tabDefs = {
+    { "Main", "Main" },
+    { "ESP", "ESP" },
+    { "Aim", "Aim" },
+    { "TP", "TP" },
+    { "Colors", "Colors" },
+    { "Friends", "Friends" },
+    { "Config", "Config" },
+}
+for i, t in ipairs(tabDefs) do
+    newPage(t[1])
+    newTab(t[1], i, t[2])
+end
+setTab("Main")
+
+local sections = {}
+local function section(parent, keyword)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(1, 0, 0, 0)
+    f.AutomaticSize = Enum.AutomaticSize.Y
+    f.BackgroundTransparency = 1
+    f.LayoutOrder = nextOrder()
+    f.Parent = parent
+    local l = Instance.new("UIListLayout", f)
+    l.Padding = UDim.new(0, 4)
+    l.SortOrder = Enum.SortOrder.LayoutOrder
+    sections[#sections + 1] = { f, (keyword or ""):lower() }
+    return f
+end
+
+track(search:GetPropertyChangedSignal("Text"):Connect(function()
+    local q = search.Text:lower()
+    for _, s in ipairs(sections) do
+        s[1].Visible = (q == "") or (s[2]:find(q, 1, true) ~= nil)
+    end
+end))
+
+local function groupTitle(parent, text)
+    local l = lbl(parent, text, 12, true)
+    l.LayoutOrder = nextOrder()
+    return l
+end
+
+local function textBlock(parent, titleText, desc, widthOffset)
+    local txt = Instance.new("Frame")
+    txt.Size = UDim2.new(1, widthOffset, 0, 0)
+    txt.AutomaticSize = Enum.AutomaticSize.Y
+    txt.BackgroundTransparency = 1
+    txt.Position = UDim2.new(0, 10, 0, 0)
+    txt.Parent = parent
+    local l = Instance.new("UIListLayout", txt)
+    l.Padding = UDim.new(0, 2)
+    l.SortOrder = Enum.SortOrder.LayoutOrder
+    local pad = Instance.new("UIPadding", txt)
+    pad.PaddingTop = UDim.new(0, 7)
+    pad.PaddingBottom = UDim.new(0, 7)
+    lbl(txt, titleText, 12, true).LayoutOrder = 1
+    if desc then
+        local d = lbl(txt, desc, 10, false, C_GRAY, UDim2.new(1, 0, 0, 0))
+        d.AutomaticSize = Enum.AutomaticSize.Y
+        d.TextWrapped = true
+        d.TextYAlignment = Enum.TextYAlignment.Top
+        d.LayoutOrder = 2
+    end
+end
+
+local function switchRow(parent, text, desc, key)
+    local row = Instance.new("TextButton")
+    row.Size = UDim2.new(1, 0, 0, 0)
+    row.AutomaticSize = Enum.AutomaticSize.Y
+    row.BackgroundColor3 = C_ROW
+    row.Text = ""
+    row.AutoButtonColor = false
+    row.LayoutOrder = nextOrder()
+    row.Parent = parent
+    corner(row, 8)
+    Instance.new("UISizeConstraint", row).MinSize = Vector2.new(0, 38)
+    textBlock(row, text, desc, -64)
+
+    local pill = Instance.new("Frame")
+    pill.Size = UDim2.new(0, 40, 0, 20)
+    pill.Position = UDim2.new(1, -50, 0.5, -10)
+    pill.Parent = row
+    corner(pill, 10)
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 16, 0, 16)
+    knob.BackgroundColor3 = WHITE
+    knob.Parent = pill
+    corner(knob, 8)
+
+    local function refresh(animate)
+        local on = State[key]
+        local col = on and C_ON or C_OFF
+        local pos = on and UDim2.new(1, -18, 0, 2) or UDim2.new(0, 2, 0, 2)
+        if animate then
+            local info = TweenInfo.new(0.15)
+            TS:Create(pill, info, { BackgroundColor3 = col }):Play()
+            TS:Create(knob, info, { Position = pos }):Play()
+        else
+            pill.BackgroundColor3 = col
+            knob.Position = pos
+        end
+    end
+    row.MouseButton1Click:Connect(function()
+        State[key] = not State[key]
+        refresh(true)
+    end)
+    refresh(false)
+    UI.switch[key] = function() refresh(false) end
+end
+
+local function numRow(parent, text, desc, key, default, minV, maxV)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 0)
+    row.AutomaticSize = Enum.AutomaticSize.Y
+    row.BackgroundColor3 = C_ROW
+    row.BorderSizePixel = 0
+    row.LayoutOrder = nextOrder()
+    row.Parent = parent
+    corner(row, 8)
+    Instance.new("UISizeConstraint", row).MinSize = Vector2.new(0, 38)
+    textBlock(row, text, desc, -84)
+
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(0, 64, 0, 24)
+    box.Position = UDim2.new(1, -74, 0.5, -12)
+    box.BackgroundColor3 = C_BG
+    box.Text = tostring(default)
+    box.PlaceholderText = tostring(default)
+    box.PlaceholderColor3 = C_GRAY
+    box.TextColor3 = WHITE
+    box.Font = Enum.Font.Gotham
+    box.TextSize = 11
+    box.ClearTextOnFocus = false
+    box.TextXAlignment = Enum.TextXAlignment.Center
+    box.Parent = row
+    corner(box, 6)
+
+    State[key] = default
+    UI.box[key] = box
+    box.FocusLost:Connect(function()
+        local n = tonumber(box.Text)
+        if n then State[key] = math.clamp(n, minV, maxV) end
+        box.Text = tostring(State[key])
+    end)
+end
+
 local function colorPickerRow(parent, titleText, key)
     local cols = 8
     local cellSz = 24
@@ -709,7 +1099,6 @@ local function colorPickerRow(parent, titleText, key)
     local cl = Instance.new("UIListLayout", card)
     cl.Padding = UDim.new(0, 6)
     cl.SortOrder = Enum.SortOrder.LayoutOrder
-    -- FIX 2: ONE UIPadding with all four values
     local cpad = Instance.new("UIPadding")
     cpad.PaddingTop = UDim.new(0, 8)
     cpad.PaddingBottom = UDim.new(0, 8)
@@ -764,11 +1153,705 @@ local function colorPickerRow(parent, titleText, key)
     end
 end
 
--- (paste rest of v1.4 unchanged from here on: buttonsRow, textBoxRow, infoRow,
--- makeDropdown, all tab blocks, Config, loop, unload, autoload)
+local function buttonsRow(parent, defs)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 30)
+    row.BackgroundTransparency = 1
+    row.LayoutOrder = nextOrder()
+    row.Parent = parent
+    local l = Instance.new("UIListLayout", row)
+    l.FillDirection = Enum.FillDirection.Horizontal
+    l.Padding = UDim.new(0, 6)
+    l.SortOrder = Enum.SortOrder.LayoutOrder
+    local n = #defs
+    local gap = (n - 1) * 6 / n
+    for i, d in ipairs(defs) do
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(1 / n, -gap, 1, 0)
+        b.BackgroundColor3 = d[3] or C_ROW
+        b.Text = d[1]
+        b.TextColor3 = WHITE
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 11
+        b.LayoutOrder = i
+        b.Parent = row
+        corner(b, 8)
+        b.MouseButton1Click:Connect(d[2] or function() end)
+    end
+end
+
+local function textBoxRow(parent, titleText, placeholder)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 54)
+    row.BackgroundColor3 = C_ROW
+    row.BorderSizePixel = 0
+    row.LayoutOrder = nextOrder()
+    row.Parent = parent
+    corner(row, 8)
+    lbl(row, titleText, 12, true, WHITE, UDim2.new(1, -20, 0, 16), UDim2.new(0, 10, 0, 6))
+
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(1, -20, 0, 24)
+    box.Position = UDim2.new(0, 10, 0, 25)
+    box.BackgroundColor3 = C_BG
+    box.PlaceholderText = placeholder
+    box.PlaceholderColor3 = C_GRAY
+    box.Text = ""
+    box.TextColor3 = WHITE
+    box.Font = Enum.Font.Gotham
+    box.TextSize = 11
+    box.ClearTextOnFocus = false
+    box.TextXAlignment = Enum.TextXAlignment.Left
+    box.TextTruncate = Enum.TextTruncate.AtEnd
+    box.Parent = row
+    corner(box, 6)
+    Instance.new("UIPadding", box).PaddingLeft = UDim.new(0, 8)
+    return box
+end
+
+local function infoRow(parent, initial)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 0)
+    row.AutomaticSize = Enum.AutomaticSize.Y
+    row.BackgroundColor3 = C_ROW
+    row.BorderSizePixel = 0
+    row.LayoutOrder = nextOrder()
+    row.Parent = parent
+    corner(row, 8)
+    local l = lbl(row, initial, 11, false, C_GRAY, UDim2.new(1, -20, 0, 0), UDim2.new(0, 10, 0, 0))
+    l.AutomaticSize = Enum.AutomaticSize.Y
+    l.TextWrapped = true
+    l.TextYAlignment = Enum.TextYAlignment.Top
+    Instance.new("UIPadding", l).PaddingTop = UDim.new(0, 8)
+    Instance.new("UIPadding", row).PaddingBottom = UDim.new(0, 8)
+    return l
+end
+
+local function makeDropdown(parent, titleText, getItems, onPick, defaultText)
+    local holder = Instance.new("Frame")
+    holder.Size = UDim2.new(1, 0, 0, 0)
+    holder.AutomaticSize = Enum.AutomaticSize.Y
+    holder.BackgroundTransparency = 1
+    holder.LayoutOrder = nextOrder()
+    holder.Parent = parent
+    local hl = Instance.new("UIListLayout", holder)
+    hl.Padding = UDim.new(0, 4)
+    hl.SortOrder = Enum.SortOrder.LayoutOrder
+
+    local head = Instance.new("TextButton")
+    head.Size = UDim2.new(1, 0, 0, 38)
+    head.BackgroundColor3 = C_ROW
+    head.Text = ""
+    head.AutoButtonColor = false
+    head.LayoutOrder = 1
+    head.Parent = holder
+    corner(head, 8)
+    local tLbl = lbl(head, titleText, 12, true, WHITE, UDim2.new(1, -52, 0, 16), UDim2.new(0, 10, 0, 11))
+    local valueLbl = lbl(head, "", 10, false, C_GRAY, UDim2.new(1, -52, 0, 14), UDim2.new(0, 10, 0, 21))
+    valueLbl.Visible = false
+    local arrow = lbl(head, "v", 13, true, WHITE, UDim2.new(0, 26, 0, 20), UDim2.new(1, -34, 0.5, -10))
+    arrow.TextXAlignment = Enum.TextXAlignment.Center
+
+    local list = Instance.new("ScrollingFrame")
+    list.Size = UDim2.new(1, 0, 0, 30)
+    list.BackgroundColor3 = C_ROW
+    list.BorderSizePixel = 0
+    list.ScrollBarThickness = 3
+    list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    list.CanvasSize = UDim2.new(0, 0, 0, 0)
+    list.Visible = false
+    list.LayoutOrder = 2
+    list.Parent = holder
+    corner(list, 8)
+    local ll = Instance.new("UIListLayout", list)
+    ll.Padding = UDim.new(0, 2)
+    ll.SortOrder = Enum.SortOrder.LayoutOrder
+    local lpad = Instance.new("UIPadding", list)
+    lpad.PaddingTop = UDim.new(0, 3)
+    lpad.PaddingLeft = UDim.new(0, 4)
+    lpad.PaddingRight = UDim.new(0, 4)
+
+    local api = {}
+    function api.setValue(text)
+        if text and text ~= "" then
+            valueLbl.Text = text
+            valueLbl.Visible = true
+            tLbl.Position = UDim2.new(0, 10, 0, 5)
+        else
+            valueLbl.Text = ""
+            valueLbl.Visible = false
+            tLbl.Position = UDim2.new(0, 10, 0, 11)
+        end
+    end
+
+    local function close()
+        list.Visible = false
+        arrow.Text = "v"
+    end
+
+    head.MouseButton1Click:Connect(function()
+        if list.Visible then close() return end
+        for _, c in ipairs(list:GetChildren()) do
+            if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
+        end
+        local items = getItems()
+        if #items == 0 then
+            local e = lbl(list, "(empty)", 11, false, C_GRAY, UDim2.new(1, 0, 0, 24))
+            e.TextXAlignment = Enum.TextXAlignment.Center
+        end
+        for i, name in ipairs(items) do
+            local b = Instance.new("TextButton")
+            b.Size = UDim2.new(1, 0, 0, 24)
+            b.BackgroundColor3 = C_BG
+            b.Text = name
+            b.TextColor3 = WHITE
+            b.Font = Enum.Font.Gotham
+            b.TextSize = 11
+            b.LayoutOrder = i
+            b.Parent = list
+            corner(b, 6)
+            b.MouseButton1Click:Connect(function()
+                api.setValue(name)
+                close()
+                if onPick then onPick(name) end
+            end)
+        end
+        list.Size = UDim2.new(1, 0, 0, math.clamp(#items * 26 + 8, 30, 112))
+        list.Visible = true
+        arrow.Text = "^"
+    end)
+
+    if defaultText then api.setValue(defaultText) end
+    return api
+end
+
+do
+    local p = pages.Main
+    groupTitle(p, "Status")
+
+    local s1 = section(p, "esp aim enable quick")
+    switchRow(s1, "ESP Master", "Toggle all ESP visuals", "Enabled")
+    switchRow(s1, "Aimbot", "Enable camera aim assist", "AimEnabled")
+
+    groupTitle(p, "Stats")
+    local s2 = section(p, "fps ping statistik")
+    local statCard = Instance.new("Frame")
+    statCard.Size = UDim2.new(1, 0, 0, 40)
+    statCard.BackgroundColor3 = C_ROW
+    statCard.BorderSizePixel = 0
+    statCard.LayoutOrder = nextOrder()
+    statCard.Parent = s2
+    corner(statCard, 8)
+    local fpsLbl = lbl(statCard, "FPS: -", 12, true, WHITE, UDim2.new(0.5, -10, 1, 0), UDim2.new(0, 12, 0, 0))
+    local pingLbl = lbl(statCard, "Ping: - ms", 12, true, WHITE, UDim2.new(0.5, -10, 1, 0), UDim2.new(0.5, 0, 0, 0))
+
+    local frames, last = 0, os.clock()
+    track(RunService.Heartbeat:Connect(function() frames += 1 end))
+    task.spawn(function()
+        while gui.Parent do
+            task.wait(1)
+            local now = os.clock()
+            local fps = math.floor(frames / (now - last) + 0.5)
+            frames, last = 0, now
+            local ms
+            pcall(function() ms = Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+            if not ms then ms = lp:GetNetworkPing() * 1000 end
+            if fpsLbl.Parent then fpsLbl.Text = "FPS: " .. fps end
+            if pingLbl.Parent then pingLbl.Text = "Ping: " .. math.floor(ms + 0.5) .. " ms" end
+        end
+    end)
+
+    groupTitle(p, "Hotkeys")
+    local s3 = section(p, "hotkey unload end")
+    local hotInfo = infoRow(s3, "Unload: End key or X button on title bar.")
+    hotInfo.Text = "Unload: End key or X button on title bar."
+
+    local s4 = section(p, "unload stop")
+    buttonsRow(s4, {
+        { "Unload Script", function()
+            if genv.UniUnload then genv.UniUnload() end
+        end, C_RED },
+    })
+end
+
+do
+    local p = pages.ESP
+    groupTitle(p, "Player ESP")
+
+    local s1 = section(p, "esp toggle master")
+    switchRow(s1, "ESP Enabled", "Master switch for all visuals", "Enabled")
+
+    local s2 = section(p, "box name health skeleton")
+    switchRow(s2, "Show Box", "Draw 2D bounding box around players", "ShowBox")
+    switchRow(s2, "Show Name", "Display player name and distance", "ShowName")
+    switchRow(s2, "Show Health", "Health bar to the left of the box", "ShowHealth")
+    switchRow(s2, "Show Skeleton", "Draw bone lines between joints", "ShowSkeleton")
+
+    local s3 = section(p, "arrows tracers offscreen")
+    switchRow(s3, "Show Arrows", "Off-screen indicators with distance", "ShowArrows")
+    switchRow(s3, "Show Tracers", "Line from screen bottom to player", "ShowTracers")
+
+    groupTitle(p, "Filters")
+    local s4 = section(p, "team check color health wall")
+    switchRow(s4, "Team Check", "Skip teammates", "TeamCheck")
+    switchRow(s4, "Color by Health", "Box color reflects HP percentage", "ColorByHealth")
+    switchRow(s4, "Skeleton Wall Check", "Fade skeleton when behind walls", "SkeletonWallCheck")
+
+    groupTitle(p, "Distances")
+    local s5 = section(p, "max distance range render")
+    numRow(s5, "Max Distance", "Max meters to render ESP", "MaxDistance", 1500, 50, 5000)
+
+    local s6 = section(p, "skeleton range distance")
+    numRow(s6, "Skeleton Range", "Max meters to draw skeleton", "SkeletonDistance", 400, 50, 1500)
+end
+
+do
+    local p = pages.Aim
+    groupTitle(p, "Aimbot")
+
+    local s1 = section(p, "aim enable toggle")
+    switchRow(s1, "Aimbot Enabled", "Enable camera aim assist", "AimEnabled")
+
+    groupTitle(p, "Target")
+    local s2 = section(p, "aim part head torso random")
+    local partDd = makeDropdown(s2, "Aim Part", function()
+        return { "Head", "Torso", "Random" }
+    end, function(name) CFG.AimPart = name end, CFG.AimPart)
+    UI.dd.AimPart = partDd
+
+    local s3 = section(p, "visible wall check raycast")
+    switchRow(s3, "Visible Only", "Ignore players behind walls", "AimVisible")
+
+    local s4 = section(p, "team check friendly aim")
+    switchRow(s4, "Aim Team Check", "Skip teammates", "AimTeamCheck")
+    switchRow(s4, "Aim to Friendly", "Allow aiming at friends list", "AimToFriendly")
+
+    groupTitle(p, "Tuning")
+    local s5 = section(p, "fov size field view pixel radius")
+    numRow(s5, "FOV Size (px)", "FOV circle radius in pixels", "FovSize", 120, 10, 800)
+
+    local s6 = section(p, "smoothness speed lerp")
+    numRow(s6, "Smoothness", "1 = instant, 50 = slow pull", "Smoothness", 5, 1, 50)
+
+    local s7 = section(p, "aim distance max range")
+    numRow(s7, "Max Distance", "Max meters to acquire target", "AimDistance", 400, 50, 1000)
+
+    groupTitle(p, "FOV Circle")
+    local s8 = section(p, "show fov circle draw")
+    switchRow(s8, "Show FOV", "Draw the FOV circle on screen", "ShowFov")
+
+    local s9 = section(p, "fov circle thickness filled")
+    numRow(s9, "FOV Thickness", "Circle outline width", "FOVThickness", 1, 1, 6)
+    switchRow(s9, "FOV Filled", "Fill the FOV circle", "FOVFilled")
+end
+
+do
+    local p = pages.TP
+    groupTitle(p, "Teleport")
+
+    local info = section(p, "teleport info")
+    local inf = infoRow(info, "Instant = snap. Tween = smooth pull (slower but smoother).")
+    inf.Text = "Instant = snap. Tween = smooth pull (slower but smoother)."
+
+    local s1 = section(p, "target player pilih pemain")
+    local targetDd = makeDropdown(s1, "Target Player", function()
+        local out = {}
+        for _, pl in ipairs(Players:GetPlayers()) do
+            if pl ~= lp then out[#out + 1] = pl.Name end
+        end
+        table.sort(out)
+        return out
+    end, function(name) State.TpTarget = name end)
+    UI.dd.TpTarget = targetDd
+
+    local s2 = section(p, "teleport type instant tween")
+    local typeDd = makeDropdown(s2, "Teleport Type", function()
+        return { "Instant", "Tween" }
+    end, function(name) CFG.TpType = name end, CFG.TpType)
+    UI.dd.TpType = typeDd
+
+    local s3 = section(p, "teleport offset distance behind")
+    numRow(s3, "Offset (studs)", "How far in front of target to land", "TpDistance", 3, 0, 20)
+
+    local s4 = section(p, "teleport button action")
+    buttonsRow(s4, {
+        { "Teleport", function()
+            local name = State.TpTarget
+            if not name or name == "" then
+                notify("Select a player first")
+                return
+            end
+            local ok, msg = teleportToPlayer(name)
+            notify(msg)
+        end, C_ON },
+    })
+
+    local s5 = section(p, "teleport back to spawn")
+    buttonsRow(s5, {
+        { "Teleport to Spawn", function()
+            local r = getHRP()
+            if not r then notify("Character not ready") return end
+            local sp = Workspace:FindFirstChildOfClass("SpawnLocation")
+            if not sp then notify("No SpawnLocation in map") return end
+            r.CFrame = sp.CFrame + Vector3.new(0, 5, 0)
+            notify("Teleported to spawn")
+        end, C_ROW },
+    })
+end
+
+do
+    local p = pages.Colors
+    groupTitle(p, "ESP Colors")
+
+    local s1 = section(p, "box color")
+    colorPickerRow(s1, "Box Color", "BoxColor")
+
+    local s2 = section(p, "name color")
+    colorPickerRow(s2, "Name Color", "NameColor")
+
+    local s3 = section(p, "skeleton color")
+    colorPickerRow(s3, "Skeleton Color", "SkeletonColor")
+
+    local s4 = section(p, "arrow color")
+    colorPickerRow(s4, "Arrow Color", "ArrowColor")
+
+    local s5 = section(p, "tracer color")
+    colorPickerRow(s5, "Tracer Color", "TracerColor")
+
+    local s6 = section(p, "friend color")
+    colorPickerRow(s6, "Friend Color", "FriendColor")
+
+    groupTitle(p, "Aim FOV")
+    local s7 = section(p, "fov color")
+    colorPickerRow(s7, "FOV Color", "FOVColor")
+end
+
+local rebuildFriendsList
+do
+    local p = pages.Friends
+    groupTitle(p, "Player List")
+    local info = section(p, "friends toggle click")
+    local inf = infoRow(info, "Click a player to toggle friend. Friends are skipped by aim and drawn in Friend Color.")
+    inf.Text = "Click a player to toggle friend. Friends are skipped by aim and drawn in Friend Color."
+
+    local listSection = section(p, "player list")
+    local listScroll = Instance.new("ScrollingFrame")
+    listScroll.Size = UDim2.new(1, 0, 0, 260)
+    listScroll.BackgroundTransparency = 1
+    listScroll.BorderSizePixel = 0
+    listScroll.ScrollBarThickness = 4
+    listScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    listScroll.LayoutOrder = nextOrder()
+    listScroll.Parent = listSection
+    local ll = Instance.new("UIListLayout", listScroll)
+    ll.Padding = UDim.new(0, 4)
+    ll.SortOrder = Enum.SortOrder.LayoutOrder
+    local listPad = Instance.new("UIPadding", listScroll)
+    listPad.PaddingBottom = UDim.new(0, 8)
+
+    rebuildFriendsList = function()
+        for _, c in ipairs(listScroll:GetChildren()) do
+            if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end
+        end
+        local shown = 0
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= lp then
+                shown += 1
+                local friend = isFriend(plr)
+                local row = Instance.new("TextButton")
+                row.Size = UDim2.new(1, 0, 0, 30)
+                row.BackgroundColor3 = friend and Color3.fromRGB(35, 60, 40) or C_ROW
+                row.Text = plr.Name .. "  (@" .. plr.DisplayName .. ")"
+                row.TextColor3 = friend and Color3.fromRGB(140, 255, 140) or WHITE
+                row.Font = Enum.Font.Gotham
+                row.TextSize = 11
+                row.TextXAlignment = Enum.TextXAlignment.Left
+                row.AutoButtonColor = false
+                row.LayoutOrder = shown
+                row.Parent = listScroll
+                corner(row, 6)
+                Instance.new("UIPadding", row).PaddingLeft = UDim.new(0, 10)
+                row.MouseButton1Click:Connect(function()
+                    if isFriend(plr) then Friends[plr.UserId] = nil
+                    else Friends[plr.UserId] = true end
+                    rebuildFriendsList()
+                end)
+            end
+        end
+        if shown == 0 then
+            local emptyLbl = Instance.new("TextLabel")
+            emptyLbl.Size = UDim2.new(1, 0, 0, 30)
+            emptyLbl.BackgroundTransparency = 1
+            emptyLbl.Text = "No other players in server."
+            emptyLbl.TextColor3 = C_GRAY
+            emptyLbl.Font = Enum.Font.Gotham
+            emptyLbl.TextSize = 11
+            emptyLbl.Parent = listScroll
+        end
+        listScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(shown * 34, 36) + 8)
+    end
+    rebuildFriendsList()
+    track(Players.PlayerAdded:Connect(function() task.wait(0.2) rebuildFriendsList() end))
+    track(Players.PlayerRemoving:Connect(function() task.wait(0.2) rebuildFriendsList() end))
+end
+
+local CFG_DIR = "UniESP"
+local CFG_FOLDER = CFG_DIR .. "/configs"
+local AUTO_FILE = CFG_DIR .. "/autoload.txt"
+
+local function cfgReady()
+    return writefile and readfile and isfile and isfolder and makefolder and true or false
+end
+local function ensureDirs()
+    if not isfolder(CFG_DIR) then makefolder(CFG_DIR) end
+    if not isfolder(CFG_FOLDER) then makefolder(CFG_FOLDER) end
+end
+local function cleanName(n)
+    return (tostring(n or ""):gsub("[^%w%-_ ]", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+local function cfgPath(name) return CFG_FOLDER .. "/" .. name .. ".json" end
+
+local Config = {}
+
+function Config.list()
+    local out = {}
+    if not (cfgReady() and listfiles) then return out end
+    pcall(function()
+        ensureDirs()
+        for _, path in ipairs(listfiles(CFG_FOLDER)) do
+            local name = path:match("([^/\\]+)%.json$")
+            if name then out[#out + 1] = name end
+        end
+    end)
+    table.sort(out)
+    return out
+end
+
+function Config.exists(name)
+    return cfgReady() and name ~= "" and isfile(cfgPath(name)) or false
+end
+
+function Config.save(name)
+    name = cleanName(name)
+    if name == "" then return false, "Write a config name first" end
+    if not cfgReady() then return false, "Executor has no file support" end
+    local data = {}
+    for _, k in ipairs(PERSIST) do data[k] = State[k] end
+    data.Colors = {}
+    for _, ck in ipairs(COLOR_KEYS) do data.Colors[ck] = colorToHex(State[ck]) end
+    data.Friends = {}
+    for uid, v in pairs(Friends) do data.Friends[tostring(uid)] = v end
+    local okW, err = pcall(function()
+        ensureDirs()
+        writefile(cfgPath(name), HttpService:JSONEncode(data))
+    end)
+    return okW, okW and ("Saved: " .. name) or tostring(err)
+end
+
+function Config.load(name)
+    name = cleanName(name)
+    if name == "" then return false, "Select a config first" end
+    if not cfgReady() then return false, "Executor has no file support" end
+    if not isfile(cfgPath(name)) then return false, "Config not found: " .. name end
+    local okR, data = pcall(function() return HttpService:JSONDecode(readfile(cfgPath(name))) end)
+    if not okR or typeof(data) ~= "table" then return false, "Config file is corrupted" end
+    for _, k in ipairs(PERSIST) do
+        if data[k] ~= nil then State[k] = data[k] end
+    end
+    if type(data.Colors) == "table" then
+        for _, ck in ipairs(COLOR_KEYS) do
+            local c = hexToColor(data.Colors[ck])
+            if c then State[ck] = c end
+        end
+    end
+    if type(data.Friends) == "table" then
+        Friends = {}
+        for uid, v in pairs(data.Friends) do
+            local n = tonumber(uid)
+            if n and v then Friends[n] = true end
+        end
+    end
+    for _, refresh in pairs(UI.switch) do pcall(refresh) end
+    for k, box in pairs(UI.box) do
+        if State[k] ~= nil then box.Text = tostring(State[k]) end
+    end
+    for _, refresh in pairs(UI.colors) do pcall(refresh) end
+    if UI.dd.AimPart and State.AimPart then UI.dd.AimPart.setValue(State.AimPart) end
+    if UI.dd.TpType and State.TpType then UI.dd.TpType.setValue(State.TpType) end
+    if rebuildFriendsList then rebuildFriendsList() end
+    return true, "Loaded: " .. name
+end
+
+function Config.getAuto()
+    if cfgReady() and isfile(AUTO_FILE) then
+        local n = cleanName(readfile(AUTO_FILE))
+        if n ~= "" then return n end
+    end
+    return nil
+end
+
+function Config.clearAuto()
+    if cfgReady() and delfile and isfile(AUTO_FILE) then pcall(delfile, AUTO_FILE) end
+end
+
+function Config.setAuto(name)
+    name = cleanName(name)
+    if name == "" then return false, "Select a config first" end
+    if not Config.exists(name) then return false, "Save the config first" end
+    local okW = pcall(function() ensureDirs(); writefile(AUTO_FILE, name) end)
+    return okW, okW and ("Active: " .. name) or "Failed to save"
+end
+
+function Config.delete(name)
+    name = cleanName(name)
+    if name == "" then return false, "Select a config first" end
+    if not (cfgReady() and delfile) then return false, "Executor has no file support" end
+    if not isfile(cfgPath(name)) then return false, "Config not found: " .. name end
+    local okD = pcall(delfile, cfgPath(name))
+    if okD and Config.getAuto() == name then Config.clearAuto() end
+    return okD, okD and ("Deleted: " .. name) or "Failed to delete"
+end
+
+function Config.autoload()
+    local name = Config.getAuto()
+    if name then
+        local ok = Config.load(name)
+        if ok then return name end
+    end
+    return nil
+end
+
+function Config.reset()
+    for k, v in pairs(DEFAULT_CFG) do State[k] = v end
+    Friends = {}
+    for _, refresh in pairs(UI.switch) do pcall(refresh) end
+    for k, box in pairs(UI.box) do
+        if State[k] ~= nil then box.Text = tostring(State[k]) end
+    end
+    for _, refresh in pairs(UI.colors) do pcall(refresh) end
+    if UI.dd.AimPart and State.AimPart then UI.dd.AimPart.setValue(State.AimPart) end
+    if UI.dd.TpType and State.TpType then UI.dd.TpType.setValue(State.TpType) end
+    if rebuildFriendsList then rebuildFriendsList() end
+end
+
+do
+    local p = pages.Config
+    groupTitle(p, "Profile")
+
+    local s1 = section(p, "config name profile")
+    local cfgName = textBoxRow(s1, "Config Name", "Write config name here")
+    if State.SelectedConfig then cfgName.Text = State.SelectedConfig end
+
+    local function pickName()
+        local n = cleanName(cfgName.Text)
+        if n == "" then n = State.SelectedConfig or "" end
+        return n
+    end
+
+    local s2 = section(p, "select config pilih")
+    local cfgDd = makeDropdown(s2, "Select Config", Config.list, function(name)
+        State.SelectedConfig = name
+        cfgName.Text = name
+    end)
+    UI.dd.ConfigSelect = cfgDd
+
+    local s3 = section(p, "save load delete config")
+    buttonsRow(s3, {
+        { "Save Config", function()
+            local name = pickName()
+            if name == "" then notify("Write a config name first") return end
+            local okS, msg = Config.save(name)
+            notify(msg)
+            if okS then State.SelectedConfig = name; cfgDd.setValue(name) end
+        end },
+        { "Load Config", function()
+            local name = pickName()
+            if name == "" then notify("Select a config first") return end
+            local okL, msg = Config.load(name)
+            notify(msg)
+            if okL then State.SelectedConfig = name; cfgDd.setValue(name) end
+        end },
+        { "Delete Config", function()
+            local name = pickName()
+            if name == "" then notify("Select a config first") return end
+            local okD, msg = Config.delete(name)
+            notify(msg)
+            if okD then State.SelectedConfig = nil; cfgDd.setValue(""); cfgName.Text = "" end
+        end, C_RED },
+    })
+
+    groupTitle(p, "Auto Load Config")
+    local s4 = section(p, "autoload status info")
+    local autoInfo = infoRow(s4, "Inactive")
+    local savedAuto = Config.getAuto()
+    if savedAuto then autoInfo.Text = "Active: " .. savedAuto end
+
+    local s5 = section(p, "autoload set delete")
+    buttonsRow(s5, {
+        { "Set", function()
+            local name = pickName()
+            if name == "" then notify("Select a config first") return end
+            local okS, msg = Config.setAuto(name)
+            autoInfo.Text = msg
+        end },
+        { "Delete", function()
+            Config.clearAuto()
+            autoInfo.Text = "Inactive"
+        end, C_RED },
+    })
+
+    groupTitle(p, "Reset")
+    local s6 = section(p, "reset defaults")
+    buttonsRow(s6, {
+        { "Reset All Settings", function()
+            Config.reset()
+            notify("Reset to defaults")
+        end, C_RED },
+    })
+end
+
+track(RunService.RenderStepped:Connect(function()
+    pcall(renderTick)
+end))
+
+track(UIS.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == CFG.UnloadKey then
+        if genv.UniUnload then genv.UniUnload() end
+    end
+end))
+
+genv.UniUnload = function()
+    CFG.Enabled = false
+    CFG.AimEnabled = false
+    if tpTween then pcall(function() tpTween:Cancel() end) tpTween = nil end
+    for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+    conns = {}
+    pcall(cleanupESP)
+    pcall(function() gui:Destroy() end)
+    warn("[uni] unloaded")
+end
+
+closeBtn.MouseButton1Click:Connect(function() dlg.Visible = true end)
+noBtn.MouseButton1Click:Connect(function() dlg.Visible = false end)
+yesBtn.MouseButton1Click:Connect(function()
+    if genv.UniUnload then genv.UniUnload() end
+end)
+
+gui.Destroying:Connect(function()
+    pcall(cleanupESP)
+end)
+
+local autoName = Config.autoload()
+if autoName then
+    State.SelectedConfig = autoName
+    if UI.dd.ConfigSelect then UI.dd.ConfigSelect.setValue(autoName) end
+end
+
+warn("[uni] loaded v1.5")
 
 end)
 
 if not okBoot then
-    warn("[uni] BOOT ERROR: script failed to start")
+    warn("[uni] BOOT ERROR - see above")
 end
