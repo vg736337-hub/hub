@@ -1,4 +1,4 @@
--- UNIVERSAL SCRIPT V0.9 | by D33RZN (keybinds)
+-- UNIVERSAL SCRIPT V0.9.1 | by D33RZN (keybind buttons)
 if not game:IsLoaded() then game.Loaded:Wait() end
 
 pcall(function()
@@ -80,6 +80,7 @@ local C_ON   = Color3.fromRGB(60, 190, 100)
 local C_RED  = Color3.fromRGB(150, 55, 55)
 local C_GRAY = Color3.fromRGB(150, 150, 160)
 local C_GOOD = Color3.fromRGB(90, 200, 120)
+local C_WARN = Color3.fromRGB(220, 200, 60)
 local WHITE  = Color3.new(1, 1, 1)
 
 local State = {}
@@ -87,14 +88,14 @@ local UI = {
     switch = {},
     box = {},
     dd = {},
-    switchLabel = {},     -- [featureKey] = display text
-    switchKeyLabel = {},  -- [featureKey] = TextLabel (bind indicator)
+    switchLabel = {},
+    switchRepaint = {},
 }
 
 -- KEYBIND STATE
-local binds = {}          -- [featureKey] = keyName (string)
+local binds = {}
 State.Binds = binds
-local capturing = nil     -- { featureKey, keyLabel, prevText }
+local capturing = nil   -- { featureKey, repaint }
 
 local function corner(inst, r)
     local c = inst:FindFirstChildOfClass("UICorner")
@@ -169,7 +170,7 @@ tbl.VerticalAlignment = Enum.VerticalAlignment.Center
 tbl.SortOrder = Enum.SortOrder.LayoutOrder
 tbl.Padding = UDim.new(0, 5)
 
-local title = lbl(titleBox, "UNIVERSAL SCRIPT V0.9", 12, true, WHITE, UDim2.new(0, 0, 0, 16))
+local title = lbl(titleBox, "UNIVERSAL SCRIPT V0.9.1", 12, true, WHITE, UDim2.new(0, 0, 0, 16))
 title.AutomaticSize = Enum.AutomaticSize.X
 title.LayoutOrder = 1
 local credit = lbl(titleBox, "by D33RZN", 7, false, C_GRAY, UDim2.new(0, 0, 0, 10))
@@ -515,6 +516,57 @@ local function textBlock(parent, titleText, desc, widthOffset)
     end
 end
 
+-- helper: маленькая кнопка-биндер
+local function makeBindBtn(row, key, xOffset)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 38, 0, 22)
+    btn.Position = UDim2.new(1, xOffset, 0.5, -11)
+    btn.BackgroundColor3 = C_BG
+    btn.Text = "K"
+    btn.TextColor3 = C_GRAY
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 10
+    btn.AutoButtonColor = false
+    btn.ClipsDescendants = true
+    btn.TextTruncate = Enum.TextTruncate.AtEnd
+    btn.Parent = row
+    corner(btn, 5)
+    Instance.new("UIStroke", btn).Color = Color3.fromRGB(70, 70, 85)
+
+    local function paint()
+        local k = binds[key]
+        if capturing and capturing.featureKey == key then
+            btn.Text = "..."
+            btn.TextColor3 = C_WARN
+        elseif k then
+            btn.Text = k
+            btn.TextColor3 = C_ON
+        else
+            btn.Text = "K"
+            btn.TextColor3 = C_GRAY
+        end
+    end
+    paint()
+    UI.switchRepaint[key] = paint
+
+    btn.MouseButton1Click:Connect(function()
+        if capturing then
+            local restore = capturing.repaint
+            if capturing.featureKey == key then
+                capturing = nil
+                if restore then restore() end
+                return
+            end
+            capturing = nil
+            if restore then restore() end
+        end
+        capturing = { featureKey = key, repaint = paint }
+        paint()
+    end)
+
+    return btn
+end
+
 local function switchRow(parent, text, desc, key, noBind)
     local row = Instance.new("TextButton")
     row.Size = UDim2.new(1, 0, 0, 0)
@@ -531,33 +583,20 @@ local function switchRow(parent, text, desc, key, noBind)
     textBlock(row, text, desc, noBind and -64 or -108)
 
     if not noBind then
-        local keyLabel = lbl(row, "", 9, true, C_ON,
-            UDim2.new(0, 38, 0, 16), UDim2.new(1, -96, 0.5, -8))
-        keyLabel.TextXAlignment = Enum.TextXAlignment.Center
-        keyLabel.TextYAlignment = Enum.TextYAlignment.Center
-        keyLabel.TextTruncate = Enum.TextTruncate.AtEnd
-        UI.switchKeyLabel[key] = keyLabel
-
+        makeBindBtn(row, key, -94)
+        -- оставляем средний клик как бонус
         row.InputBegan:Connect(function(i)
             if i.UserInputType ~= Enum.UserInputType.MouseButton3 then return end
+            local btn = row:FindFirstChildOfClass("TextButton")
             if capturing then
-                if capturing.featureKey == key then
-                    if capturing.keyLabel and capturing.keyLabel.Parent then
-                        capturing.keyLabel.Text = capturing.prevText or ""
-                    end
-                    capturing = nil
-                    return
-                end
-                if capturing.keyLabel and capturing.keyLabel.Parent then
-                    capturing.keyLabel.Text = capturing.prevText or ""
-                end
+                local restore = capturing.repaint
+                local wasSame = capturing.featureKey == key
+                capturing = nil
+                if restore then restore() end
+                if wasSame then return end
             end
-            capturing = {
-                featureKey = key,
-                keyLabel = keyLabel,
-                prevText = binds[key] or "",
-            }
-            keyLabel.Text = "..."
+            capturing = { featureKey = key, repaint = UI.switchRepaint[key] }
+            if capturing.repaint then capturing.repaint() end
         end)
     end
 
@@ -606,36 +645,21 @@ local function switchBoxRow(parent, text, desc, key, default, minV, maxV, valueK
     Instance.new("UISizeConstraint", row).MinSize = Vector2.new(0, 38)
 
     UI.switchLabel[key] = text
-    textBlock(row, text, desc, noBind and -124 or -168)
+    textBlock(row, text, desc, noBind and -124 or -166)
 
     if not noBind then
-        local keyLabel = lbl(row, "", 9, true, C_ON,
-            UDim2.new(0, 38, 0, 16), UDim2.new(1, -156, 0.5, -8))
-        keyLabel.TextXAlignment = Enum.TextXAlignment.Center
-        keyLabel.TextYAlignment = Enum.TextYAlignment.Center
-        keyLabel.TextTruncate = Enum.TextTruncate.AtEnd
-        UI.switchKeyLabel[key] = keyLabel
-
+        makeBindBtn(row, key, -152)
         row.InputBegan:Connect(function(i)
             if i.UserInputType ~= Enum.UserInputType.MouseButton3 then return end
             if capturing then
-                if capturing.featureKey == key then
-                    if capturing.keyLabel and capturing.keyLabel.Parent then
-                        capturing.keyLabel.Text = capturing.prevText or ""
-                    end
-                    capturing = nil
-                    return
-                end
-                if capturing.keyLabel and capturing.keyLabel.Parent then
-                    capturing.keyLabel.Text = capturing.prevText or ""
-                end
+                local restore = capturing.repaint
+                local wasSame = capturing.featureKey == key
+                capturing = nil
+                if restore then restore() end
+                if wasSame then return end
             end
-            capturing = {
-                featureKey = key,
-                keyLabel = keyLabel,
-                prevText = binds[key] or "",
-            }
-            keyLabel.Text = "..."
+            capturing = { featureKey = key, repaint = UI.switchRepaint[key] }
+            if capturing.repaint then capturing.repaint() end
         end)
     end
 
@@ -970,8 +994,8 @@ bpHeader.BackgroundColor3 = C_BAR
 bpHeader.BorderSizePixel = 0
 bpHeader.Parent = bindPanel
 corner(bpHeader, 10)
-lbl(bpHeader, "KEYBINDS", 11, true, WHITE, UDim2.new(1, -16, 1, 0), UDim2.new(0, 8, 0, 0))
-    .TextYAlignment = Enum.TextYAlignment.Center
+local bpTitle = lbl(bpHeader, "KEYBINDS", 11, true, WHITE, UDim2.new(1, -16, 1, 0), UDim2.new(0, 8, 0, 0))
+bpTitle.TextYAlignment = Enum.TextYAlignment.Center
 
 local bpList = Instance.new("Frame")
 bpList.Size = UDim2.new(1, 0, 1, -24)
@@ -1011,11 +1035,8 @@ end
 local refreshBindPanel
 
 local function refreshBindLabel(fk)
-    local kl = UI.switchKeyLabel[fk]
-    if kl and kl.Parent then
-        local k = binds[fk]
-        kl.Text = k and k or ""
-    end
+    local p = UI.switchRepaint[fk]
+    if p then p() end
 end
 
 refreshBindPanel = function()
@@ -1060,10 +1081,11 @@ refreshBindPanel = function()
         end
     end
     if n == 0 then
-        local e = lbl(bpList, "Middle-click a toggle to bind", 10, false, C_GRAY,
+        local e = lbl(bpList, "Press K next to a toggle to bind", 10, false, C_GRAY,
             UDim2.new(1, 0, 0, 22))
         e.TextXAlignment = Enum.TextXAlignment.Center
         e.TextYAlignment = Enum.TextYAlignment.Center
+        e.TextWrapped = true
     end
     bindPanel.Size = UDim2.new(0, 200, 0, 24 + math.max(1, n) * 24 + 8)
 end
@@ -1749,10 +1771,9 @@ track(UIS.InputBegan:Connect(function(input, gp)
 
     if capturing then
         if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Unknown then
-            if capturing.keyLabel and capturing.keyLabel.Parent then
-                capturing.keyLabel.Text = capturing.prevText or ""
-            end
+            local restore = capturing.repaint
             capturing = nil
+            if restore then restore() end
             return
         end
         local kn = input.KeyCode.Name
@@ -1764,10 +1785,9 @@ track(UIS.InputBegan:Connect(function(input, gp)
                 end
             end
             binds[capturing.featureKey] = kn
-            if capturing.keyLabel and capturing.keyLabel.Parent then
-                capturing.keyLabel.Text = kn
-            end
+            local restore = capturing.repaint
             capturing = nil
+            if restore then restore() end
             refreshBindPanel()
         end
         return
@@ -1938,7 +1958,7 @@ function Config.load(name)
     end
     if UI.dd.AimPart and State.AimPart then UI.dd.AimPart.setValue(State.AimPart) end
     if UI.dd.TpType and State.TpType then UI.dd.TpType.setValue(State.TpType) end
-    for fk in pairs(UI.switchKeyLabel) do refreshBindLabel(fk) end
+    for fk in pairs(UI.switchRepaint) do refreshBindLabel(fk) end
     refreshBindPanel()
     bindPanel.Visible = State.Keybinds == true
     return true, "Loaded: " .. name
@@ -2350,7 +2370,7 @@ do
     groupTitle(p, "Keybinds")
     local kb1 = section(p, "keybinds binds клавиши горячие настройки settings")
     switchRow(kb1, "Keybinds",
-        "Show keybind panel — middle-click any toggle to bind a key",
+        "Show keybind panel — press K next to a toggle to bind",
         "Keybinds", true)
 
     local origKbRefresh = UI.switch.Keybinds
@@ -2359,10 +2379,9 @@ do
         bindPanel.Visible = State.Keybinds == true
         if bindPanel.Visible then refreshBindPanel() end
         if not bindPanel.Visible and capturing then
-            if capturing.keyLabel and capturing.keyLabel.Parent then
-                capturing.keyLabel.Text = capturing.prevText or ""
-            end
+            local restore = capturing.repaint
             capturing = nil
+            if restore then restore() end
         end
     end
 
@@ -2432,7 +2451,7 @@ end
 Config.autoload()
 
 -- ===== AUTO UPDATE =====
-local VERSION = "0.9"
+local VERSION = "0.9.1"
 local RAW = "https://raw.githubusercontent.com/Dr6seven/universal-script/refs/heads/main/"
 local SCRIPT_FILE = "universal-script.lua"
 local VERSION_FILE = "version.txt"
